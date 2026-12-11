@@ -1,0 +1,35 @@
+{
+  "name": "badem",
+  "private": true,
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "build:map": "tsx pipeline/build.ts",
+    "typecheck": "tsc --noEmit",
+    "build:badem": "tsx pipeline/badem-model.ts",
+    "build:models": "tsx pipeline/landmark-models.ts",
+    "tripo": "tsx pipeline/tripo.ts"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@tabler/icons": "^3.56.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@napi-rs/canvas": "^1.2.1",
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "geotiff": "^3.0.5",
+    "meshoptimizer": "^1.3.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

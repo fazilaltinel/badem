@@ -1,0 +1,341 @@
+// Street dressing: lamp posts, bollards, benches, bins, İETT bus shelters, büfe kiosks, tea-garden tables
+// and parked cars. Instanced per kind, drawn only near the camera. Solid pieces become one static
+// collider so Badem can hop onto a car roof or a bench.
+import * as THREE from "three";
+import type { Tier } from "../engine/quality";
+import type { CityIndex } from "../world/data";
+import type { RoadProfile } from "../world/ground";
+import { Builder } from "../world/geom";
+import { CYL, OCT, place } from "../world/shapes";
+import { Path, rnd } from "./path";
+import { carGeometry, CAR_COLORS } from "./traffic";
+
+const C = (h: string) => new THREE.Color(h);
+const ROAD = { main: 0, street: 1, ped: 3 };
+/** indices into CAR_COLORS without the taxi yellow */
+const PARKED = CAR_COLORS.map((c, i) => [c, i] as const).filter(([c]) => c.getHexString() !== "f2c400").map(([, i]) => i);
+
+type Kind = "lamp" | "bollard" | "bench" | "bin" | "shelter" | "kiosk" | "tea" | "car";
+
+// geometry in a local frame: +z faces the street, y up, origin on the ground
+function lampGeometry() {
+  const b = new Builder();
+  const iron = C("#1f2b27"), glass = C("#fff1c4");
+  b.add(OCT, place(0, 0.35, 0, 0.16, 0.7, 0.16), iron); // fluted base
+  b.add(CYL[1], place(0, 2.3, 0, 0.065, 3.9, 0.065), iron);
+  b.add(CYL[1], place(0, 4.25, 0.32, 0.03, 0.7, 0.03, 0, Math.PI / 2), iron); // the arm out over the pavement
+  b.add(OCT, place(0, 4.05, 0.62, 0.17, 0.36, 0.17), glass); // lantern
+  b.add(CYL[0], place(0, 4.3, 0.62, 0.2, 0.12, 0.2), iron);
+  return b.build();
+}
+function bollardGeometry() {
+  const b = new Builder();
+  const iron = C("#262a2e");
+  b.add(CYL[1], place(0, 0.38, 0, 0.09, 0.76, 0.09), iron);
+  b.add(OCT, place(0, 0.8, 0, 0.11, 0.1, 0.11), iron);
+  return b.build();
+}
+function benchGeometry() {
+  const b = new Builder();
+  const wood = C("#8a5a34"), iron = C("#2b2f30");
+  b.box(0, 0.45, 0, 1, 0, 0.8, 0.03, 0.22, wood);
+  b.box(0, 0.75, -0.21, 1, 0, 0.8, 0.14, 0.025, wood);
+  for (const x of [-0.68, 0.68]) { b.box(x, 0.22, 0, 1, 0, 0.03, 0.22, 0.2, iron); b.box(x, 0.6, -0.21, 1, 0, 0.03, 0.3, 0.02, iron); }
+  return b.build();
+}
+function binGeometry() {
+  const b = new Builder();
+  b.add(CYL[1], place(0, 0.42, 0, 0.22, 0.84, 0.22), C("#2f4a3a"));
+  b.add(CYL[1], place(0, 0.86, 0, 0.24, 0.05, 0.24), C("#3a3f3c"));
+  return b.build();
+}
+function shelterGeometry() {
+  const b = new Builder();
+  const frame = C("#3a4048"), glass = C("#a9c4cc"), red = C("#c8302a"), wood = C("#8a5a34");
+  b.box(0, 2.5, 0, 1, 0, 1.8, 0.06, 0.75, frame);
+  b.box(0, 1.35, -0.7, 1, 0, 1.75, 1.05, 0.02, glass);
+  for (const x of [-1.75, 1.75]) b.box(x, 1.25, -0.4, 1, 0, 0.04, 1.25, 0.35, frame);
+  b.box(1.75, 1.5, 0.1, 1, 0, 0.05, 0.85, 0.12, red); // the route board
+  b.box(0, 0.48, -0.5, 1, 0, 1.2, 0.03, 0.15, wood);
+  return b.build();
+}
+function kioskGeometry() {
+  const b = new Builder();
+  const white = C("#f2efe6"), red = C("#c8302a"), glass = C("#cfe3ea"), roof = C("#3a3f3c");
+  b.box(0, 1.2, 0, 1, 0, 1.2, 1.2, 0.85, white, roof);
+  b.box(0, 1.55, 0.86, 1, 0, 0.95, 0.45, 0.02, glass);
+  b.box(0, 2.25, 1.05, 1, 0, 1.25, 0.05, 0.3, red); // awning
+  b.box(0, 0.95, 1.05, 1, 0, 1.0, 0.04, 0.22, white); // counter
+  b.box(0, 2.62, 0, 1, 0, 1.0, 0.18, 0.04, red); // sign
+  return b.build();
+}
+function teaGeometry() {
+  // a low tea-garden table with four stools
+  const b = new Builder();
+  const top = C("#c9b28a"), leg = C("#3b3229"), stool = C("#8a3a2a"), glass = C("#b5562a");
+  b.add(CYL[1], place(0, 0.55, 0, 0.36, 0.04, 0.36), top);
+  b.add(CYL[0], place(0, 0.27, 0, 0.04, 0.54, 0.04), leg);
+  for (let k = 0; k < 4; k++) {
+    const a = k * Math.PI / 2 + 0.4;
+    b.add(CYL[0], place(Math.cos(a) * 0.62, 0.36, Math.sin(a) * 0.62, 0.16, 0.06, 0.16), stool);
+    b.add(CYL[0], place(Math.cos(a) * 0.62, 0.17, Math.sin(a) * 0.62, 0.03, 0.34, 0.03), leg);
+    b.add(CYL[0], place(Math.cos(a) * 0.18, 0.61, Math.sin(a) * 0.18, 0.025, 0.08, 0.025), glass); // çay
+  }
+  return b.build();
+}
+
+/** Half extents (x along, y, z toward street) and centre height of each solid kind's collision box. */
+const SOLID: Partial<Record<Kind, [number, number, number, number][]>> = {
+  car: [[2.15, 0.42, 0.88, 0.52], [1.15, 0.24, 0.8, 1.12]],
+  bench: [[0.8, 0.03, 0.22, 0.45]],
+  shelter: [[1.8, 0.06, 0.75, 2.5]],
+  kiosk: [[1.2, 1.2, 0.85, 1.2]],
+  tea: [[0.36, 0.28, 0.36, 0.28]],
+  bin: [[0.22, 0.43, 0.22, 0.43]],
+};
+/** Draw distance (m) per kind at High; scaled by tier. */
+const RANGE: Record<Kind, number> = { lamp: 650, bollard: 180, bench: 260, bin: 200, shelter: 450, kiosk: 450, tea: 300, car: 450 };
+const TIER_RANGE: Record<Tier["name"], number> = { lowest: 0.4, low: 0.55, medium: 0.75, high: 1, ultra: 1.35 };
+
+interface Set { kind: Kind; mesh: THREE.InstancedMesh; items: number[]; colors?: THREE.Color[]; cidx?: number[]; pitch?: number[] } // items: x, y, z, yaw
+
+export class Dressing {
+  readonly group = new THREE.Group();
+  /** Whether street furniture (a bench, bin, shelter, kiosk or tea table) stands within r metres of (x, z). */
+  occupied: (x: number, z: number, r: number) => boolean = () => false;
+  /** static collision triangles (positions only) for Physics */
+  readonly collision: THREE.BufferGeometry;
+  private sets: Set[] = [];
+  private last = new THREE.Vector3(1e9, 0, 0);
+  private scale = 1;
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  private e = new THREE.Euler();
+  private p = new THREE.Vector3();
+  private one = new THREE.Vector3(1, 1, 1);
+  private up = new THREE.Vector3(0, 1, 0);
+
+  constructor(idx: CityIndex, profiles: RoadProfile[], material: THREE.Material, tier: Tier, ground?: (x: number, z: number) => number) {
+    const r = rnd(4242);
+    const items: Record<Kind, number[]> = { lamp: [], bollard: [], bench: [], bin: [], shelter: [], kiosk: [], tea: [], car: [] };
+    this.occupied = (x, z, rad) => (["bench", "bin", "shelter", "kiosk", "tea", "lamp"] as Kind[]).some((k) => {
+      const a = items[k];
+      for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - x) < rad + 1.5 && Math.abs(a[i + 2] - z) < rad + 1.5) return true;
+      return false;
+    });
+    const carCol: number[] = [];
+    const carPitch: number[] = [];
+    // (solemn places, Anıtkabir and the parliament, get no kiosks or tea tables anywhere in their grounds)
+    const calm = idx.hotspots.filter((h) => h.calm);
+    const quiet = (x: number, z: number) => calm.some((h) => Math.hypot(h.pos[0] - x, h.pos[1] - z) < h.calm!);
+    const busy: [number, number][] = idx.hotspots.filter((h) => h.at && !h.calm).map((h) => h.pos);
+    for (let i = 0; i < (idx.piers ?? []).length; i += 2) busy.push([idx.piers[i] / 10, idx.piers[i + 1] / 10]);
+    const nearBusy = (x: number, z: number, d: number) => busy.some(([bx, bz]) => Math.hypot(bx - x, bz - z) < d);
+    // zebra crossings: keep them clear
+    const xing = new Set<string>();
+    const ck = (x: number, z: number) => `${Math.round(x / 6)},${Math.round(z / 6)}`;
+    for (const line of idx.crossings ?? []) for (let i = 0; i < line.length; i += 2) {
+      const x = line[i] / 10, z = line[i + 1] / 10;
+      for (const dx of [-6, 0, 6]) for (const dz of [-6, 0, 6]) xing.add(ck(x + dx, z + dz));
+    }
+    const P = new THREE.Vector3(), D = new THREE.Vector3();
+    // a point beside the path at distance s, `off` metres to the side (+ right of travel); yaw faces the path
+    // carriageways and tram tracks: nothing but parked cars may stand on them (a lamp placed at one
+    // way's edge can land on the next way, as on the Galata Bridge where footway, road and tram overlap)
+    const RC = 12, roadGrid = new Map<string, [RoadProfile, number][]>();
+    for (const pr of profiles) {
+      if (!(pr.c === ROAD.main || pr.c === ROAD.street || pr.c === 2 || pr.c === 5)) continue;
+      for (let i = 1; i < pr.pts.length; i++) {
+        const [ax, az] = pr.pts[i - 1], [bx, bz] = pr.pts[i];
+        for (const [x, z] of [[ax, az], [(ax + bx) / 2, (az + bz) / 2], [bx, bz]]) {
+          const id = `${Math.floor(x / RC)},${Math.floor(z / RC)}`;
+          const l = roadGrid.get(id);
+          if (!l) roadGrid.set(id, [[pr, i]]); else if (l[l.length - 1][0] !== pr || l[l.length - 1][1] !== i) l.push([pr, i]);
+        }
+      }
+    }
+    // the tram's tracks: no car parks on a street the tram runs along (İstiklal's cobbled ends)
+    const tramPts = new Set<string>();
+    for (const pr of profiles) if (pr.c === 5) for (let i = 1; i < pr.pts.length; i++) {
+      const [ax, az] = pr.pts[i - 1], [bx, bz] = pr.pts[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 3);
+      for (let k = 0; k <= n; k++) tramPts.add(`${Math.floor((ax + ((bx - ax) * k) / n) / 6)},${Math.floor((az + ((bz - az) * k) / n) / 6)}`);
+    }
+    const nearTram = (x: number, z: number) => { const cx = Math.floor(x / 6), cz = Math.floor(z / 6); for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (tramPts.has(`${cx + dx},${cz + dz}`)) return true; return false; };
+    let current: RoadProfile | null = null;
+    const onRoad = (x: number, z: number, margin: number) => {
+      const cx = Math.floor(x / RC), cz = Math.floor(z / RC);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const [pr, i] of roadGrid.get(`${cx + dx},${cz + dz}`) ?? []) {
+        if (pr === current) continue;
+        const [ax, az] = pr.pts[i - 1], [bx, bz] = pr.pts[i];
+        const ddx = bx - ax, ddz = bz - az, l2 = ddx * ddx + ddz * ddz || 1;
+        const u = Math.max(0, Math.min(1, ((x - ax) * ddx + (z - az) * ddz) / l2));
+        if (Math.hypot(ax + ddx * u - x, az + ddz * u - z) < pr.hw * Math.max(pr.wf[i - 1], pr.wf[i]) + margin) return true;
+      }
+      return false;
+    };
+    const put = (k: Kind, path: Path, s: number, off: number, along = false) => {
+      path.sample(s, P, D);
+      const nx = -D.z, nz = D.x; // right-hand normal
+      const x = P.x + nx * off, z = P.z + nz * off;
+      if (xing.has(ck(x, z))) return false;
+      if ((k === "kiosk" || k === "tea") && quiet(x, z)) return false;
+      if (k !== "car" && onRoad(x, z, k === "lamp" || k === "bollard" ? 0.25 : 0.5)) return false;
+      // parked cars stand on their own street only, never across another one (a street that runs straight
+      // over a junction would park cars in the middle of the crossing street); a hero street's keep the
+      // mouths of the side streets clear
+      if (k === "car" && (onRoad(x, z, current?.park ? 3 : 0.4) || nearTram(x, z))) return false;
+      const yaw = along ? Math.atan2(D.x, D.z) : Math.atan2(-nx * Math.sign(off), -nz * Math.sign(off));
+      items[k].push(x, ground ? ground(x, z) : P.y, z, yaw);
+      // (a parked car lies along the slope of the street: level, its ends would float or dig in on a hill)
+      if (k === "car") carPitch.push(-Math.asin(THREE.MathUtils.clamp(D.y, -1, 1)));
+      return true;
+    };
+
+    for (const pr of profiles) {
+      current = pr;
+      if (pr.total < 20) continue;
+      const path = Path.fromProfile(pr);
+      const L = path.length, main = pr.c === ROAD.main, street = pr.c === ROAD.street, ped = pr.c === ROAD.ped;
+      const busyHere = nearBusy(pr.pts[0][0], pr.pts[0][1], 450);
+      // (on bridges the lamps stand on the footways only)
+      if (((main || street) && !pr.bridge) || (ped && pr.hw > 1.5)) {
+        // lamp posts on the pavement edge; both sides of main roads, alternating on streets
+        const step = main ? 26 : 30;
+        let side = 1;
+        for (let s = 8 + r() * 10; s < L - 6; s += step + r() * 6) {
+          // (a broad pedestrian street or square runs from wall to wall: its lamps stand inside its edge)
+          const edge = ped && pr.hw >= 3 ? pr.hw - 0.9 : pr.hw + 0.45;
+          if (main) { put("lamp", path, s, edge); put("lamp", path, s + step / 2, -edge); }
+          else { if (!put("lamp", path, s, side * edge)) put("lamp", path, s, -side * edge); side = -side; }
+        }
+      }
+      if (pr.bridge) continue;
+      if ((main || street) && L > 30 && (busyHere ? r() < 0.55 : r() < 0.18)) {
+        // a run of bollards keeping cars off the pavement
+        const side = r() < 0.5 ? 1 : -1, s0 = 8 + r() * Math.max(1, L - 30), n = 6 + Math.floor(r() * 12);
+        for (let k = 0; k < n && s0 + k * 1.7 < L - 6; k++) put("bollard", path, s0 + k * 1.7, side * (pr.hw + 0.25));
+      }
+      if (ped && pr.hw >= 1.2) {
+        for (let s = 10 + r() * 20; s < L - 8; s += 28 + r() * 30) {
+          const side = r() < 0.5 ? 1 : -1, edge = pr.hw >= 3 ? pr.hw - 1.1 : pr.hw + 0.35;
+          if (put("bench", path, s, side * edge) && r() < 0.45) put("bin", path, s + 1.3, side * edge);
+        }
+      }
+      if (main && L > 120) for (let s = 60 + r() * 100; s < L - 40; s += 320 + r() * 200) {
+        if (put("shelter", path, s, pr.hw + 1.3)) put("bin", path, s + 2.6, pr.hw + 0.5);
+      }
+      if ((main || street) && !main && L > 25) for (let s = 15 + r() * 40; s < L - 10; s += 70 + r() * 60) put("bin", path, s, (r() < 0.5 ? 1 : -1) * (pr.hw + 0.4));
+      // a hero street that parks along its right-hand kerb: a car in that lane every few metres
+      if (pr.park && pr.oneway) {
+        const lanes = Math.max(2, pr.lanes || 3), lw = (pr.hi - pr.lo) / lanes, off = pr.hi - lw / 2 - 0.15;
+        for (let s = 12 + r() * 4; s < L - 12; s += 5.4 + r() * 0.9) {
+          if (r() < 0.12) { s += 2 + r() * 5; continue; }
+          if (put("car", path, s, off, true)) carCol.push(r() < 0.06 ? 0 : PARKED[Math.floor(r() * PARKED.length)]);
+        }
+      }
+      // parked cars: on one-way streets along the left kerb, on wide two-way streets on both sides
+      // (one-way streets: along the left kerb, half up on the pavement as Istanbul drivers do)
+      if (street && (pr.oneway ? pr.hw >= 2.2 : pr.hw >= 5.4)) {
+        const sides = pr.oneway ? [-1] : [-1, 1];
+        for (const side of sides) for (let s = 9 + r() * 4; s < L - 9; s += 5.9 + r() * 1.1) {
+          if (r() < 0.3) { s += 3 + r() * 8; continue; } // gaps: doorways, a missing car
+          if (put("car", path, s, side * (pr.oneway ? pr.hw - 0.6 : pr.hw - 0.95), true)) {
+            const yaw = items.car.length - 1;
+            if (side < 0 && r() < 0.5) { items.car[yaw] += Math.PI; carPitch[carPitch.length - 1] *= -1; } // parked either way round
+            carCol.push(r() < 0.08 ? 0 : PARKED[Math.floor(r() * PARKED.length)]); // the odd taxi; mostly private cars
+          }
+        }
+      }
+    }
+    // tea gardens and kiosks by the sights and piers, on the nearest wide footway or square
+    // (squares and broad footways; not a shopping street from wall to wall like İstiklal, where tables in
+    // the middle of the crowd would make every shop front a café)
+    const wide = profiles.filter((p) => p.c === ROAD.ped && p.hw >= 3.5 && p.hw < 6 && p.total > 25 && !p.bridge);
+    for (const [bx, bz] of busy) {
+      let best: { pr: RoadProfile; i: number; d: number } | null = null;
+      for (const pr of wide) for (let i = 0; i < pr.pts.length; i++) {
+        const d = Math.hypot(pr.pts[i][0] - bx, pr.pts[i][1] - bz);
+        if (d > 25 && d < 220 && (!best || d < best.d)) best = { pr, i, d };
+      }
+      if (!best) continue;
+      current = best.pr;
+      const path = Path.fromProfile(best.pr), s0 = best.pr.along[best.i];
+      // (on the square or footway itself, along its edge: past the edge would be a wall or a shop door)
+      put("kiosk", path, Math.min(path.length - 3, s0 + 6), best.pr.hw - 1.4);
+      const side = -1, n = 4 + Math.floor(r() * 5);
+      for (let k = 0; k < n; k++) put("tea", path, Math.max(2, Math.min(path.length - 2, s0 - 4 + (k >> 1) * 1.9)), side * (best.pr.hw - 0.8 - (k & 1) * 1.6));
+    }
+
+    // instanced sets
+    const geos: Record<Kind, () => THREE.BufferGeometry> = { lamp: lampGeometry, bollard: bollardGeometry, bench: benchGeometry, bin: binGeometry, shelter: shelterGeometry, kiosk: kioskGeometry, tea: teaGeometry, car: carGeometry };
+    for (const k of Object.keys(items) as Kind[]) {
+      const n = items[k].length / 4;
+      if (!n) continue;
+      const mesh = new THREE.InstancedMesh(geos[k](), material, n);
+      mesh.frustumCulled = false;
+      mesh.castShadow = k !== "bollard";
+      mesh.receiveShadow = true;
+      mesh.count = 0;
+      const set: Set = { kind: k, mesh, items: items[k] };
+      if (k === "car") { set.colors = CAR_COLORS; set.cidx = carCol; set.pitch = carPitch; mesh.setColorAt(0, CAR_COLORS[0]); }
+      this.sets.push(set);
+      this.group.add(mesh);
+    }
+
+    // one static collider for the solid pieces
+    const tris: number[] = [];
+    const corner = (x: number, z: number, yaw: number, ax: number, az: number): [number, number] => {
+      // local x runs along the street (perpendicular to the facing direction), local z toward the street
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      return [x + ax * c + az * s, z - ax * s + az * c];
+    };
+    for (const k of Object.keys(SOLID) as Kind[]) {
+      const it = items[k];
+      for (let i = 0; i < it.length; i += 4) {
+        const [x, y, z, yaw] = [it[i], it[i + 1], it[i + 2], it[i + 3]];
+        for (const [hx, hy, hz, cy] of SOLID[k]!) {
+          // cars are laid along the street (their local z is the direction of travel): swap the extents
+          const [ex, ez] = k === "car" ? [hz, hx] : [hx, hz];
+          const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => corner(x, z, yaw, a * ex, b * ez));
+          const y0 = y + cy - hy, y1 = y + cy + hy;
+          const V = (j: number, yy: number) => [pts[j][0], yy, pts[j][1]];
+          const quad = (a: number[], b: number[], c: number[], d: number[]) => tris.push(...a, ...b, ...c, ...a, ...c, ...d);
+          quad(V(0, y1), V(1, y1), V(2, y1), V(3, y1));
+          for (let j = 0; j < 4; j++) quad(V(j, y0), V((j + 1) % 4, y0), V((j + 1) % 4, y1), V(j, y1));
+        }
+      }
+    }
+    this.collision = new THREE.BufferGeometry();
+    this.collision.setAttribute("position", new THREE.Float32BufferAttribute(tris, 3));
+    this.setTier(tier);
+  }
+
+  setTier(t: Tier) { this.scale = TIER_RANGE[t.name]; this.last.set(1e9, 0, 0); }
+
+  get counts(): Record<string, number> { return Object.fromEntries(this.sets.map((s) => [s.kind, s.items.length / 4])); }
+
+  /** Draw what is near `at` (cheap; re-filtered only after the camera has moved a little). */
+  update(at: THREE.Vector3, height: number) {
+    const moved = Math.hypot(at.x - this.last.x, at.z - this.last.z);
+    if (moved < 25) return;
+    this.last.copy(at);
+    for (const set of this.sets) {
+      const R = RANGE[set.kind] * this.scale, R2 = R * R;
+      const it = set.items, mesh = set.mesh;
+      let n = 0;
+      if (height < R) for (let i = 0; i < it.length; i += 4) {
+        const dx = it[i] - at.x, dz = it[i + 2] - at.z;
+        if (dx * dx + dz * dz > R2) continue;
+        this.p.set(it[i], it[i + 1], it[i + 2]);
+        if (set.pitch) this.q.setFromEuler(this.e.set(set.pitch[i / 4], it[i + 3], 0, "YXZ"));
+        else this.q.setFromAxisAngle(this.up, it[i + 3]);
+        mesh.setMatrixAt(n, this.m.compose(this.p, this.q, this.one));
+        if (set.colors) mesh.setColorAt(n, set.colors[set.cidx![i / 4]]);
+        n++;
+      }
+      mesh.count = n;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+  }
+}

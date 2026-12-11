@@ -1,0 +1,15 @@
+{
+  "name": "Badem · Bir kedinin gözünden şehirler",
+  "short_name": "Badem",
+  "description": "Badem gezmeyi, oynamayı ve sevilmeyi çok seven bir kedi. Gerçek verilerden yapılmış İstanbul ve Ankara'da onunla maceraya çık.",
+  "lang": "tr",
+  "start_url": "/",
+  "display": "fullscreen",
+  "background_color": "#f4eee2",
+  "theme_color": "#f4eee2",
+  "icons": [
+    { "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/brand/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/brand/favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
