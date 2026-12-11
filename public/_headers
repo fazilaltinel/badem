@@ -1,0 +1,21 @@
+# Cache rules for Cloudflare Pages.
+# The code bundles have content hashes in their names, so they never change and are kept a year.
+# Data, models and sounds keep their names across deploys: kept a while, then checked again in the background.
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/data/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=604800
+
+/models/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/sounds/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/fonts/*
+  Cache-Control: public, max-age=2592000
+
+/brand/*
+  Cache-Control: public, max-age=86400
