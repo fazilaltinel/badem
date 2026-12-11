@@ -1,5 +1,5 @@
 import { defineConfig, type Plugin } from "vite";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 /**
  * For search engines and link previews. The site lives at https://badem.city (SITE_URL at build time
@@ -47,8 +47,8 @@ function seo(): Plugin {
           .replace(/(<meta property="og:description" content=")[^"]*/, `$1${esc(c.description)}`)
           .replace(/<link rel="canonical" href="[^"]*" \/>/, site ? `<link rel="canonical" href="${site}/${c.id}" />` : "")
           .replace(/(<meta property="og:url" content=")[^"]*/, `$1${site}/${c.id}`);
-        mkdirSync(`${outDir}/${c.id}`, { recursive: true });
-        writeFileSync(`${outDir}/${c.id}/index.html`, page);
+        // (as istanbul.html: Cloudflare Pages serves it at /istanbul, with no redirect to /istanbul/)
+        writeFileSync(`${outDir}/${c.id}.html`, page);
       }
       if (site) {
         writeFileSync(`${outDir}/robots.txt`, `User-agent: *\nAllow: /\n\nSitemap: ${site}/sitemap.xml\n`);
