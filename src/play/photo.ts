@@ -482,7 +482,7 @@ export class Photo {
       el.querySelector(".share")!.addEventListener("click", async () => {
         const file = new File([s.blob], name, { type: "image/jpeg" });
         const c = s.city ?? this.city();
-        const text = tr ? `Badem'le ${locative(c.tr)} geziyorum. badem.city` : `Exploring ${c.en} with Badem. badem.city`;
+        const text = tr ? `Badem'le ${locative(c.tr)} geziyorum. https://badem.city` : `Exploring ${c.en} with Badem. https://badem.city`;
         if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: "Badem", text }).catch(() => undefined);
         else { const a = document.createElement("a"); a.href = this.urls[this.at]; a.download = name; a.click(); toast(tr ? "Bu tarayıcı paylaşamıyor, indirildi." : "This browser can't share; downloaded instead.", 2500); }
       });
