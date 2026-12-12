@@ -31,8 +31,8 @@ export class Hud {
   private sheet: { kind: SheetKind; el: HTMLElement } | null = null;
   private activePlace = -1;
   private hintTimer = 0;
-  /** How to move the map, taught once: in the hint's place until the first drag, or for a while after the city shows. */
-  private navHint = !localStorage.getItem("navSeen");
+  /** How to move the map, taught once: in the hint's place until the first drag, or for a while after the city shows; navSeen2, as the gestures changed and are taught again. */
+  private navHint = !localStorage.getItem("navSeen2");
   private navTimer = 0;
   private root: HTMLElement;
 
@@ -130,7 +130,7 @@ export class Hud {
     if (!this.navHint) return;
     this.navHint = false;
     clearTimeout(this.navTimer);
-    localStorage.setItem("navSeen", "1");
+    localStorage.setItem("navSeen2", "1");
     const el = this.root.querySelector<HTMLElement>("#d-hint");
     if (!el) return;
     el.classList.add("fading");

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { MapControls } from "./engine/mapControls";
 import { makeFacadeMaterial } from "./engine/facade";
 import { Quality, TIERS, isTouch, type Tier, type TierName } from "./engine/quality";
 import { HORIZON, makeSky } from "./engine/sky";
@@ -62,15 +62,10 @@ scene.background = HORIZON;
 scene.fog = new THREE.Fog(HORIZON, 3000, 12000);
 
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 2, 30000);
-const controls = new OrbitControls(camera, canvas);
-controls.enableDamping = true;
-controls.dampingFactor = 0.08;
-controls.screenSpacePanning = false;
+const controls = new MapControls(camera, canvas);
 controls.maxPolarAngle = THREE.MathUtils.degToRad(86);
 controls.minDistance = 20;
 controls.maxDistance = 22000;
-controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
-controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 
 const SUN_DIR = new THREE.Vector3(-0.55, 0.58, 0.6).normalize(); // afternoon sun from the south-west
 scene.add(new THREE.HemisphereLight("#eef4ff", "#b49c7f", 1.5));

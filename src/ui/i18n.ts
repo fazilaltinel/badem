@@ -14,8 +14,8 @@ const STRINGS = {
   sights: { tr: "Görülecek yerler", en: "Sights" },
   noLand: { tr: "Badem suyu pek sevmez. Karada bir yer daha hoşuna gider.", en: "Badem isn't fond of water. She'd much prefer somewhere on land." },
   pick: { tr: "Badem nereden başlasın? Haritada bir yere dokun", en: "Where should Badem start? Tap a spot on the map" },
-  navTouch: { tr: "Sürükleyerek döndür, iki parmakla yakınlaş, uzaklaş ve kaydır", en: "Drag to turn, two fingers to zoom and move" },
-  navMouse: { tr: "Sürükleyerek döndür, sağ tıkla sürükleyerek ya da WASD ile kaydır, tekerlekle yakınlaş ve uzaklaş", en: "Drag to turn, right-drag or WASD to move, scroll to zoom" },
+  navTouch: { tr: "Sürükleyerek kaydır, iki parmakla yakınlaş, uzaklaş ve döndür", en: "Drag to move, pinch to zoom, twist to turn" },
+  navMouse: { tr: "Sürükleyerek kaydır, tekerlekle yakınlaş ve uzaklaş, sağ tıkla sürükleyerek döndür", en: "Drag to move, scroll to zoom, right-drag to turn" },
   walkTip: { tr: "Yürümek için daireyi sürükle", en: "Drag the circle to walk" },
   cancel: { tr: "Vazgeç", en: "Cancel" },
   backToMap: { tr: "Haritaya dön", en: "Back to map" },
@@ -84,7 +84,7 @@ const STRINGS = {
   kAlbum: { tr: "albüm", en: "album" },
   kMap: { tr: "haritaya dön", en: "back to map" },
   kLook: { tr: "Badem olarak gezerken fareyle etrafa bak (önce şehre tıkla, Esc ile bırak); tekerlekle yakınlaş", en: "As Badem, look around with the mouse (click the city first, Esc lets go); scroll to zoom" },
-  kExplore: { tr: "Haritada: sürükleyerek döndür, sağ tıkla sürükleyerek ya da WASD ile kaydır, tekerlekle yakınlaş, 1–9 ile yerlere git", en: "On the map: drag to orbit, right-drag or WASD to pan, scroll to zoom, 1–9 to go to places" },
+  kExplore: { tr: "Haritada: sürükleyerek ya da WASD ile kaydır, tekerlekle yakınlaş ve uzaklaş, sağ tıkla sürükleyerek döndür ve eğ, 1–9 ile yerlere git. Dokunmatikte: tek parmakla kaydır, iki parmakla yakınlaş ve döndür, iki parmağı yukarı ya da aşağı kaydırarak eğ", en: "On the map: drag or WASD to move, scroll to zoom, right-drag to turn and tilt, 1–9 to go to places. On touch: one finger moves, a pinch zooms and turns, two fingers up or down tilt" },
   kTouch: { tr: "Dokunmatik: sol çubukla yürü, ekranı sürükleyerek etrafa bak; zıplamak, oturmak, uyumak ve miyavlamak için düğmeleri kullan. Bir oyuncağın, scooter'ın ya da kuryenin yanındayken yapabileceklerin düğme olarak çıkar; sürerken çubukla yön ver", en: "Touch: walk with the left stick and drag the screen to look around; use the buttons to jump, sit, nap and meow. Near a toy, a scooter or a courier, buttons show what you can do; when you drive, the stick steers" },
   // about
   aboutBody: {

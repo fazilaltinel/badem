@@ -2,7 +2,7 @@
 // scramble up ledges, swim, sit, nap belly-up and meow. The camera follows her and never goes
 // through walls. Physics (Rapier) loads only when you start playing.
 import * as THREE from "three";
-import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { MapControls } from "../engine/mapControls";
 import { SEA_Y } from "../world/ground";
 import type { CityIndex, Terrain } from "../world/data";
 import { loadLandMask } from "../world/landmask";
@@ -24,7 +24,7 @@ const CHARGE_TIME = 0.6;
 export interface GameDeps {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  controls: OrbitControls;
+  controls: MapControls;
   idx: CityIndex;
   terrain: Terrain;
   tileGeometry: (key: string) => THREE.BufferGeometry | null;
@@ -74,7 +74,7 @@ export class Game {
   private lastHeading = 0;
   /** how fast she actually went this frame (m/s over the ground), for the paws */
   private moved = 0;
-  private savedView: { near: number; far: number; min: number; max: number; pan: boolean; polar: number } | null = null;
+  private savedView: { near: number; far: number; min: number; max: number; polar: number } | null = null;
   onExit: () => void = () => {};
   /** Q first goes here (a box to get into or out of): true if that took it. */
   onSit: () => boolean = () => false;
@@ -178,7 +178,7 @@ export class Game {
     }
 
     const { camera, controls } = this.d;
-    this.savedView = { near: camera.near, far: camera.far, min: controls.minDistance, max: controls.maxDistance, pan: controls.enablePan, polar: controls.maxPolarAngle };
+    this.savedView = { near: camera.near, far: camera.far, min: controls.minDistance, max: controls.maxDistance, polar: controls.maxPolarAngle };
     camera.near = 0.08; camera.far = 14000; camera.updateProjectionMatrix();
     controls.enabled = false; // the follow camera has its own mouse and touch handling
     this.cam.start({ pos: this.focusAt(start), heading: this.heading, speed: 0, grounded: false, sprinting: false });
@@ -200,7 +200,7 @@ export class Game {
     const { camera, controls } = this.d;
     const v = this.savedView!;
     camera.near = v.near; camera.far = v.far; camera.updateProjectionMatrix();
-    Object.assign(controls, { minDistance: v.min, maxDistance: v.max, enablePan: v.pan, maxPolarAngle: v.polar });
+    Object.assign(controls, { minDistance: v.min, maxDistance: v.max, maxPolarAngle: v.polar });
     this.cam.stop();
     controls.enabled = true;
     this.onExit();

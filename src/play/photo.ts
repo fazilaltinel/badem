@@ -2,7 +2,7 @@
 // Each shot becomes a print: the frame on a cream card with title, date, coordinates, a round mini-map
 // and a postmark. Prints are kept in the browser (IndexedDB).
 import * as THREE from "three";
-import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { MapControls } from "../engine/mapControls";
 import { audio } from "../audio/audio";
 import type { Game } from "../game/game";
 import { getLang } from "../ui/i18n";
@@ -65,7 +65,7 @@ function grain(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
 export interface PhotoDeps {
   renderer: THREE.WebGLRenderer;
   camera: THREE.PerspectiveCamera;
-  controls: OrbitControls;
+  controls: MapControls;
   game: () => Game | undefined;
   idx: () => CityIndex | undefined;
   /** fly the map camera to a stored view (Show on the map) */
