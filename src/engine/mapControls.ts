@@ -93,6 +93,10 @@ export class MapControls extends THREE.EventDispatcher<{ start: object; end: obj
   private onWheel = (e: WheelEvent) => {
     if (!this.enabled) return;
     e.preventDefault();
+    // a right-drag on a trackpad (two fingers pressed) comes as scrolling: it turns and tilts, as the right
+    // button does (the content following the fingers); with a button held, the wheel never zooms
+    if (this.mode === "turn") { this.turn(e.deltaX * 0.005, this.target); this.tilt(e.deltaY * 0.003); return; }
+    if (this.pts.size) return;
     this.dispatchEvent({ type: "start" });
     const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
     // (a trackpad pinch arrives as the wheel with ctrl held, in small steps)
@@ -148,6 +152,7 @@ export class MapControls extends THREE.EventDispatcher<{ start: object; end: obj
 
   /** Turns the view about the upright through `about`. */
   private turn(a: number, about: THREE.Vector3) {
+    about = about.clone(); // (it may be the target itself, which moves here)
     for (const v of [this.camera.position, this.target]) v.sub(about).applyAxisAngle(UP, a).add(about);
   }
 
@@ -155,6 +160,7 @@ export class MapControls extends THREE.EventDispatcher<{ start: object; end: obj
   private scale(s: number, about: THREE.Vector3) {
     const d = this.camera.position.distanceTo(this.target);
     s = THREE.MathUtils.clamp(s, this.minDistance / d, this.maxDistance / d);
+    about = about.clone();
     for (const v of [this.camera.position, this.target]) v.sub(about).multiplyScalar(s).add(about);
     this.target.y = about.y;
   }
