@@ -107,15 +107,22 @@ export class MapControls extends THREE.EventDispatcher<{ start: object; end: obj
     return [{ ...a }, { ...b }];
   }
 
-  /** Two fingers: a tilt if both go up or down together, else a pinch (zoom, turn and move at once). */
+  /**
+   * Two fingers: a tilt if both go up or down together, else a pinch (zoom, turn and move at once). The two
+   * fingers' moves arrive one at a time, so it waits until both have moved before it judges.
+   */
   private decide(p: Pt, q: Pt) {
     const [p0, q0] = this.twoFrom!;
     const dp = { x: p.x - p0.x, y: p.y - p0.y }, dq = { x: q.x - q0.x, y: q.y - q0.y };
-    const moved = Math.max(Math.hypot(dp.x, dp.y), Math.hypot(dq.x, dq.y));
-    if (moved < 10) return;
+    const lp = Math.hypot(dp.x, dp.y), lq = Math.hypot(dq.x, dq.y);
     const spread = Math.abs(Math.hypot(q.x - p.x, q.y - p.y) - Math.hypot(q0.x - p0.x, q0.y - p0.y));
-    const together = Math.sign(dp.y) === Math.sign(dq.y) && Math.abs(dp.y) > 2 * Math.abs(dp.x) && Math.abs(dq.y) > 2 * Math.abs(dq.x);
-    this.mode = together && spread < 0.4 * moved ? "tilt" : "pinch";
+    let twist = Math.atan2(q.y - p.y, q.x - p.x) - Math.atan2(q0.y - p0.y, q0.x - p0.x);
+    twist = Math.abs(Math.atan2(Math.sin(twist), Math.cos(twist)));
+    // (one finger running ahead tips the line between them: only a clear spread or turn counts before both move)
+    if (Math.min(lp, lq) < 6) { if (spread > 30 || twist > 0.35 || Math.max(lp, lq) > 50) this.mode = "pinch"; return; }
+    const ay = (dp.y + dq.y) / 2, ax = (dp.x + dq.x) / 2;
+    const together = Math.sign(dp.y) === Math.sign(dq.y) && Math.abs(ay) > 1.3 * Math.abs(ax);
+    this.mode = together && spread < 0.5 * (lp + lq) / 2 && twist < 0.25 ? "tilt" : "pinch";
   }
 
   // ------------------------------------------------------------ moves
