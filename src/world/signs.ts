@@ -6,6 +6,7 @@ import type { CityIndex, Terrain } from "./data";
 
 const KINDS = /\s+(Caddesi|Bulvarı|Sokağı|Sokak|Meydanı|Yolu|Çıkmazı|Yokuşu|Geçidi|Köprüsü|Parkı|Merdivenleri)$/i;
 const CELL_W = 512, CELL_H = 176, COLS = 4, PAGE_ROWS = 23;
+const TOUCH = matchMedia("(pointer: coarse)").matches;
 const PLATE_W = 0.95, PLATE_H = 0.33, POST_H = 2.9;
 
 /** Splits "Atatürk Bulvarı" into ("ATATÜRK", "BULVARI"). */
@@ -15,6 +16,14 @@ function split(name: string): [string, string] {
   return m ? [up(name.slice(0, m.index)), up(m[1])] : [up(name), ""];
 }
 
+/** A rounded rectangle path (the canvas's own roundRect needs Safari 16). */
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
 function drawPlate(ctx: CanvasRenderingContext2D, x: number, y: number, name: string, district: string, mahalle: string, style: NonNullable<CityIndex["plate"]>) {
   const [main, kind] = split(name);
   const band = CELL_H * 0.24, r = 14;
@@ -22,7 +31,7 @@ function drawPlate(ctx: CanvasRenderingContext2D, x: number, y: number, name: st
   ctx.clearRect(x, y, CELL_W, CELL_H);
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x + 2, y + 2, CELL_W - 4, CELL_H - 4, r);
+  roundRect(ctx, x + 2, y + 2, CELL_W - 4, CELL_H - 4, r);
   ctx.clip();
   ctx.fillStyle = style.bg; ctx.fillRect(x, y, CELL_W, CELL_H);
   ctx.fillStyle = style.band; ctx.fillRect(x, y + CELL_H - band, CELL_W, band);
@@ -77,7 +86,15 @@ export function makeSigns(idx: CityIndex, t: Terrain): THREE.Group | null {
       const j = i % perPage, [n, d, m] = k.split("|");
       drawPlate(ctx, (j % COLS) * CELL_W, Math.floor(j / COLS) * CELL_H, n, d, m, style);
     }
-    const tex = new THREE.CanvasTexture(cv);
+    // (on a phone a plate is a few dozen pixels across: half the resolution, a quarter of the memory)
+    let img = cv;
+    if (TOUCH) {
+      img = document.createElement("canvas");
+      img.width = cv.width / 2; img.height = cv.height / 2;
+      img.getContext("2d")!.drawImage(cv, 0, 0, img.width, img.height);
+      cv.width = cv.height = 0;
+    }
+    const tex = new THREE.CanvasTexture(img);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     texs.push(tex);

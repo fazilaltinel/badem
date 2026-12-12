@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import type { CityIndex, Terrain } from "./data";
 import type { RoadProfile } from "./ground";
-import { Builder, rand } from "./geom";
+import { Builder, rand, solidGeometry } from "./geom";
 import { CYL, OCT, place } from "./shapes";
 import { pointIn } from "./footprint";
 import { drawFlag, drawPlate, drawSign, Quads, tex, type Shop } from "./hero";
@@ -120,9 +120,9 @@ export class Parks {
   readonly collision = new THREE.BufferGeometry();
 
   constructor(idx: CityIndex, private t: Terrain, profiles: RoadProfile[]) {
-    const solid = new Builder();
+    const solid = new Builder({ col: false, wall: false, pat: false }) // (collision only: positions);
     for (const pk of idx.parks ?? []) this.build(pk, idx, profiles, solid);
-    this.collision.setAttribute("position", solid.build().getAttribute("position"));
+    this.collision.setAttribute("position", solidGeometry(solid).getAttribute("position"));
   }
 
   private build(pk: NonNullable<CityIndex["parks"]>[number], idx: CityIndex, profiles: RoadProfile[], solid: Builder) {

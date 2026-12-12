@@ -19,7 +19,7 @@ export class Physics {
   private patches = new Map<string, R.Collider>();
   private buildings = new Map<string, R.Collider | null>();
   private queue: string[] = [];
-  private roadTris = new Map<string, number[]>(); // road ribbon triangles bucketed by terrain patch
+  private roadTris = new Map<string, Float32Array>(); // road ribbon triangles bucketed by terrain patch
   private moverColliders = new Map<number, R.Collider[]>(); // mover id → its boxes
   private colliderMover = new Map<number, Mover>();          // collider handle → mover
 
@@ -43,14 +43,20 @@ export class Physics {
     const p = new Physics(R, terrain, isLand, tileGeometry, tileSize, radius);
     for (const g of statics) p.addStatic(g);
     // streets are drawn a little above the terrain: walk on them, not under them
+    // (counted first, then copied into one compact array per patch)
     const a = roads.getAttribute("position").array;
+    const patchOf = (i: number) => `t${Math.floor((a[i] + a[i + 3] + a[i + 6]) / 3 / PATCH)}_${Math.floor((a[i + 2] + a[i + 5] + a[i + 8]) / 3 / PATCH)}`;
+    const count = new Map<string, number>();
+    for (let i = 0; i < a.length; i += 9) { const k = patchOf(i); count.set(k, (count.get(k) ?? 0) + 9); }
+    const fill = new Map<string, number>();
+    for (const [k, n] of count) { p.roadTris.set(k, new Float32Array(n)); fill.set(k, 0); }
     for (let i = 0; i < a.length; i += 9) {
-      const cx = (a[i] + a[i + 3] + a[i + 6]) / 3, cz = (a[i + 2] + a[i + 5] + a[i + 8]) / 3;
-      const k = `t${Math.floor(cx / PATCH)}_${Math.floor(cz / PATCH)}`;
-      let list = p.roadTris.get(k);
-      if (!list) p.roadTris.set(k, (list = []));
-      for (let j = 0; j < 9; j++) list.push(a[i + j]);
+      const k = patchOf(i), at = fill.get(k)!;
+      p.roadTris.get(k)!.set(a.subarray(i, i + 9), at);
+      fill.set(k, at + 9);
     }
+    // (the whole city's street ribbons are in the patches now: the mesh they came from is not needed again)
+    roads.deleteAttribute("position");
     return p;
   }
 
@@ -88,7 +94,7 @@ export class Physics {
       p += 6;
     }
     // append the street ribbons of this patch
-    const road = this.roadTris.get(`t${px}_${pz}`) ?? [];
+    const road = this.roadTris.get(`t${px}_${pz}`) ?? new Float32Array(0);
     const nv = n * n;
     const verts = new Float32Array(v.length + road.length);
     verts.set(v); verts.set(road, v.length);

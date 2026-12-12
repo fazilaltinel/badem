@@ -46,7 +46,9 @@ function seo(): Plugin {
           .replace(/(<meta property="og:title" content=")[^"]*/, `$1${esc(c.title)}`)
           .replace(/(<meta property="og:description" content=")[^"]*/, `$1${esc(c.description)}`)
           .replace(/<link rel="canonical" href="[^"]*" \/>/, site ? `<link rel="canonical" href="${site}/${c.id}" />` : "")
-          .replace(/(<meta property="og:url" content=")[^"]*/, `$1${site}/${c.id}`);
+          .replace(/(<meta property="og:url" content=")[^"]*/, `$1${site}/${c.id}`)
+          // the city's first files download alongside the code instead of after it
+          .replace("\n  </head>", `\n${["index.json", "terrain.bin"].map((f) => `    <link rel="preload" href="/data/${c.id}/${f}" as="fetch" crossorigin />\n`).join("")}  </head>`);
         // (as istanbul.html: Cloudflare Pages serves it at /istanbul, with no redirect to /istanbul/)
         writeFileSync(`${outDir}/${c.id}.html`, page);
       }
@@ -62,6 +64,8 @@ function seo(): Plugin {
 }
 
 export default defineConfig({
-  build: { target: "es2022", chunkSizeWarningLimit: 1500 },
+  // Safari 15 (iOS 15, the first with WebGL 2) and up: newer syntax, three.js's class static blocks among it,
+  // is rewritten for them
+  build: { target: ["es2022", "safari15", "chrome100", "firefox100", "edge100"], chunkSizeWarningLimit: 1500 },
   plugins: [seo()],
 });

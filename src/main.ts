@@ -1,16 +1,17 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { makeFacadeMaterial } from "./engine/facade";
-import { Quality, TIERS, type Tier, type TierName } from "./engine/quality";
+import { Quality, TIERS, isTouch, type Tier, type TierName } from "./engine/quality";
 import { HORIZON, makeSky } from "./engine/sky";
 import { makeWater } from "./engine/water";
 import { loadIndex, loadTerrain, type CityIndex, type HotspotData, type Terrain } from "./world/data";
-import { makePonds, makePortals, makeQuays, makeRoads, makeTerrainMesh, makeTrees, surfaceHeight } from "./world/ground";
+import { makePonds, makePortals, makeQuays, makeRoads, makeTerrainMesh, makeTrees, surfaceHeight, type StreetCells } from "./world/ground";
 import { Swans } from "./life/animals";
 import { Game } from "./game/game";
 import { Life } from "./life/life";
 import { Dressing } from "./life/dressing";
 import { OuterCity } from "./world/outer";
+import { releaseAfterUpload } from "./world/geom";
 import { audio } from "./audio/audio";
 import { Play } from "./play/play";
 import { AutoPilot } from "./play/auto";
@@ -48,7 +49,10 @@ const $ = <T extends HTMLElement>(s: string) => document.querySelector(s) as T;
 const quality = new Quality();
 const canvas = $<HTMLCanvasElement>("#view");
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality.tier.name !== "lowest", powerPreference: "high-performance" });
+// (phones draw at a higher pixel ratio instead of multisampling: sharper, for about the same memory)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch && quality.tier.name !== "lowest", powerPreference: "high-performance" });
+// the GPU lost (a phone that freed it while the tab slept): what was released after upload cannot go back up, so start afresh
+canvas.addEventListener("webglcontextlost", () => location.reload());
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -79,7 +83,7 @@ const water = makeWater(SUN_DIR, HORIZON);
 scene.add(water.mesh);
 
 function applyTier(tr: Tier) {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, tr.pixelRatio));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? tr.touchPixelRatio : tr.pixelRatio));
   sun.castShadow = tr.shadows > 0;
   if (tr.shadows && sun.shadow.mapSize.x !== tr.shadows) {
     sun.shadow.map?.dispose();
@@ -104,7 +108,7 @@ addEventListener("resize", () => {
 let idx: CityIndex;
 let terrain: Terrain;
 let tiles: TileManager | undefined;
-let terrainMesh: THREE.Mesh | undefined;
+let terrainMesh: THREE.Group | undefined;
 let game: Game | undefined;
 let life: Life | undefined;
 let dressing: Dressing | undefined;
@@ -113,7 +117,19 @@ let swans: Swans | undefined;
 let signs: THREE.Group | null = null;
 let outer: OuterCity | null = null;
 let land: LandMask | null = null;
+let landP: Promise<LandMask>;
 let play: Play | undefined;
+// street-level pieces still to make after the city shows (one a frame)
+const later: (() => void)[] = [];
+let revealAt: THREE.Vector3 | null = null;
+let laterFrom = Infinity;
+let streetCells: StreetCells | null = null;
+const REVEAL_R = 600; // m around the glide's end that stand before the city shows (the rest rises in during the glide)
+/** Makes what is left of the street-level pieces, a frame each (before Badem is dropped in). */
+async function finishDetails() {
+  land ??= await landP; // (ferries dock clear of the piers with it)
+  while (later.length) { later.shift()!(); await new Promise((r) => requestAnimationFrame(r)); }
+}
 let auto: AutoPilot | undefined;
 // photo mode (P) and the album (V)
 const photo = new Photo({
@@ -177,14 +193,14 @@ canvas.addEventListener("pointerup", async (e) => {
   const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, camera);
-  const targets = [terrainMesh, ...tiles.group.children.filter((m) => m.visible)];
+  const targets = [...terrainMesh.children, ...tiles.group.children.filter((m) => m.visible)];
   const hit = ray.intersectObjects(targets, false)[0];
   if (!hit) return;
   fly = null;
   hud.closeSheet();
   entering = true;
   let ok = false;
-  try { ok = await game.enter(hit.point); } finally { entering = false; }
+  try { if (later.length) await finishDetails(); ok = await game.enter(hit.point); } finally { entering = false; }
   if (!ok) { toast(`<span class="badge">${icon("paw")}</span><div><b>${t("noLand")}</b></div>`, 2600); return; }
   localStorage.setItem("dropped", "1");
   hud.setMode("playing");
@@ -274,17 +290,36 @@ async function main() {
   loader.city(CITIES.find((c) => c.id === CITY)!.name[getLang()]);
   setDiscoveryCity(CITY);
   idx = await loadIndex(CITY);
+  // the outer city and the land mask download alongside the rest (the land mask is needed only later)
+  const outerP = OuterCity.load(idx);
+  landP = loadLandMask(idx);
+  void landP.then((l) => (land = l));
   terrain = await loadTerrain(idx);
   renderText();
   progress(0.1);
 
+  // the buildings first: their tiles download while the rest is made, nearest the place the opening glide
+  // heads for (the city shows as soon as that part stands; the rest fills in during the glide)
+  const facade = makeFacadeMaterial();
+  setBazaar(idx);
+  // (built in workers: more on a computer; on a phone, whose memory is tight, one, and only until the whole
+  // city stands)
+  const workers = isTouch ? 1 : Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 2) - 2));
+  tiles = new TileManager(idx, new Streets(idx, (x, z) => terrain.height(x, z)), facade, quality.tier, terrain, workers);
+  scene.add(tiles.group);
+  const tm = tiles;
+  const glideTo = idx.hotspots.find((h) => h.id === "overview") ?? idx.hotspots[0];
+  revealAt = new THREE.Vector3(glideTo.pos[0], 0, glideTo.pos[1]);
+  tiles.buildNear = revealAt;
+  const tileFiles = tiles.load(revealAt, (f) => progress(0.1 + 0.4 * f));
+
   terrainMesh = await makeTerrainMesh(idx, terrain);
   const quays = makeQuays(idx, terrain), roads = makeRoads(idx, terrain);
+  streetCells = roads.cells;
   scene.add(terrainMesh, quays, roads.mesh, makeTrees(idx, terrain));
   // what props and people stand on: the street and square surfaces where there are any, else the ground
   const ground = { ...terrain, height: surfaceHeight(roads.profiles, terrain) };
-  land = await loadLandMask(idx); // ferries dock clear of the piers with it
-  outer = await OuterCity.load(idx);
+  outer = await outerP;
   // an inland city (Ankara): no sea; the plain runs out under the haze beyond the outer city instead
   if (!idx.coast.length && !(idx.ferries ?? []).length) {
     water.mesh.visible = false;
@@ -294,21 +329,12 @@ async function main() {
     scene.add(plain);
   }
   if (outer) { scene.add(outer.group); outer.setTier(quality.tier); }
-  const facade = makeFacadeMaterial();
   const fg = makeFeatures(idx, terrain);
   // feature models (Ulus' horse and rider), loaded in the background
   scene.add(featureModels(idx, terrain));
-  signs = makeSigns(idx, ground);
-  if (signs) scene.add(signs);
-  // hero streets (Tunalı Hilmi): shop signs, flags across, the name in the lanes
-  const heroes = idx.heroes?.length ? new HeroStreets(idx, ground, roads.profiles) : null;
-  if (heroes) { scene.add(heroes.group); heroGroup = heroes.group; }
-  // detailed parks (Kuğulu Park: statue, fountains, fence, kiosks, flags)
-  const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles) : null;
-  if (parks) { scene.add(parks.group); parkGroup = parks; }
   // ponds and pools
   const ponds = makePonds(idx, terrain, water.mesh.material as THREE.Material);
-  if (ponds.mesh) scene.add(ponds.mesh);
+  if (ponds.mesh) { releaseAfterUpload(ponds.mesh); scene.add(ponds.mesh); }
   const swanPonds = ponds.ponds.filter((p) => p.swans);
   // (the pools' middles, where their sound comes from)
   pondCentres = (idx.ponds ?? []).map((pd) => {
@@ -330,43 +356,24 @@ async function main() {
     fm.castShadow = fm.receiveShadow = true;
     scene.add(fm);
   }
-  setBazaar(idx);
-  tiles = new TileManager(idx, new Streets(idx, (x, z) => terrain.height(x, z)), facade, quality.tier);
-  scene.add(tiles.group);
-  const tm = tiles;
-  dressing = new Dressing(idx, roads.profiles, facade, quality.tier, ground.height);
-  scene.add(dressing.group);
-  // what Badem bumps into besides the buildings; the landmark models join it as they finish loading
-  const statics = [quays.geometry, roads.bridges, dressing.collision, ...(heroes ? [heroes.collision] : []), ...(parks ? [parks.collision] : []), ...(fg ? [fg] : []), ...(portals ? [portals] : [])];
-  // (loaded in the background: one that comes in after the game exists goes straight into its world)
-  const lateSolids: THREE.BufferGeometry[] = [];
-  const landmarks = placeLandmarks(idx, terrain, (g) => { if (game) game.addStatic(g); else lateSolids.push(g); });
-  scene.add(landmarks.group);
+  // the game from the start, so a tap on the map works at once; what Badem bumps into joins it as it is made
+  const statics = [quays.geometry, ...(fg ? [fg] : []), ...(portals ? [portals] : [])];
+  let landmarksInside: (x: number, y: number, z: number) => boolean = () => false;
   game = new Game({
     scene, camera, controls, idx, terrain,
     tileGeometry: (k) => tm.collisionGeometry(k),
-    roads: roads.collision,
-    inside: (x, y, z) => tm.insideAt(x, y, z) || landmarks.inside(x, y, z),
+    roads: roads.solids,
+    inside: (x, y, z) => tm.insideAt(x, y, z) || landmarksInside(x, y, z),
     pond: (x, z) => ponds.ponds.some((pd) => pointIn(x, z, pd.ring)),
     statics,
   });
-  for (const g of lateSolids) game.addStatic(g);
-  life = new Life(idx, roads.profiles, facade, quality.tier, `${import.meta.env.BASE_URL}models/badem.glb`, (x, z) => {
-    const inBox = x >= idx.box.x0 && x <= idx.box.x1 && z >= idx.box.z0 && z <= idx.box.z1;
-    return inBox ? !!land?.(x, z) : !!outer?.isLand(x, z);
-  }, dressing.occupied, ground.height);
-  scene.add(life.group);
-  play = new Play(idx, terrain, life, game, roads.profiles, 1, camera);
-  // Badem on her own (the walk button by the camera): she goes about the city by herself
-  life.people.obstacles = (near, r) => play?.toys.boxes(near, r) ?? [];
-  if (heroes) life.people.pavement = (x, z) => heroes.pavement(x, z);
-  auto = new AutoPilot(game, life.people, play.toys, idx, roads.profiles, () => photo.snap());
-  auto.onChange = () => hud.setRoam(auto!.on);
-  scene.add(play.group);
-  game.movers = [...life.movers, ...play.rides.movers];
-  game.input.onPhoto = () => photo.toggle();
-  game.onExit = () => {
-    const p = game!.position;
+  const g = game;
+  const landmarks = placeLandmarks(idx, terrain, (geo) => g.addStatic(geo));
+  landmarksInside = landmarks.inside;
+  scene.add(landmarks.group);
+  g.input.onPhoto = () => photo.toggle();
+  g.onExit = () => {
+    const p = g.position;
     const target = new THREE.Vector3(p.x, p.y + 5, p.z);
     const dir = camera.position.clone().sub(controls.target).setY(0).normalize();
     fly = { from: [camera.position.clone(), controls.target.clone()], to: [target.clone().addScaledVector(dir, 260).add(new THREE.Vector3(0, 200, 0)), target], t: 0 };
@@ -374,14 +381,47 @@ async function main() {
   };
   applyTier(quality.tier);
 
+  // the street-level life of the city: made once the city is on screen, a piece a frame (it shows only
+  // close up), nearest the camera's way first; dropping Badem in before it is all made waits for it
+  let heroes: HeroStreets | null = null;
+  later.push(
+    () => { signs = makeSigns(idx, ground); if (signs) { releaseAfterUpload(signs); scene.add(signs); } },
+    () => {
+      heroes = idx.heroes?.length ? new HeroStreets(idx, ground, roads.profiles) : null;
+      if (heroes) { releaseAfterUpload(heroes.group); scene.add(heroes.group); heroGroup = heroes.group; g.addStatic(heroes.collision); }
+    },
+    () => {
+      const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles) : null;
+      if (parks) { releaseAfterUpload(parks.group); scene.add(parks.group); parkGroup = parks; g.addStatic(parks.collision); }
+    },
+    () => { dressing = new Dressing(idx, roads.profiles, facade, quality.tier, ground.height); scene.add(dressing.group); g.addStatic(dressing.collision); },
+    () => {
+      life = new Life(idx, roads.profiles, facade, quality.tier, `${import.meta.env.BASE_URL}models/badem.glb`, (x, z) => {
+        const inBox = x >= idx.box.x0 && x <= idx.box.x1 && z >= idx.box.z0 && z <= idx.box.z1;
+        return inBox ? !!land?.(x, z) : !!outer?.isLand(x, z);
+      }, dressing!.occupied, ground.height);
+      scene.add(life.group);
+      if (heroes) { const h = heroes; life.people.pavement = (x, z) => h.pavement(x, z); }
+    },
+    () => {
+      play = new Play(idx, terrain, life!, g, roads.profiles, 1, camera);
+      // Badem on her own (the walk button by the camera): she goes about the city by herself
+      life!.people.obstacles = (near, r) => play?.toys.boxes(near, r) ?? [];
+      auto = new AutoPilot(g, life!.people, play.toys, idx, roads.profiles, () => photo.snap());
+      auto.onChange = () => hud.setRoam(auto!.on);
+      scene.add(play.group);
+      g.movers = [...life!.movers, ...play.rides.movers];
+    },
+  );
+
   hud.setHotspots(idx.hotspots);
-  // open on the whole city; the glide down to the peninsula starts when loading is done
+  // open on the whole city; the glide down to the peninsula starts when its buildings stand
   goTo(0, true);
   minimap = new Minimap(idx);
-  await tiles.load(controls.target, (f) => progress(0.1 + 0.4 * f));
+  ready = true;
+  await tileFiles;
   minimap.addBuildings(tiles.allRecs());
   renderText();
-  ready = true;
 }
 
 if (DEBUG) Object.assign(window, { __badem: { renderer, scene, sun, camera, controls, quality, get tiles() { return tiles; }, get game() { return game; }, get life() { return life; }, get play() { return play; }, get dressing() { return dressing; }, get auto() { return auto; }, photo, audio, hud } });
@@ -424,24 +464,40 @@ renderer.setAnimationLoop(() => {
   }
   play?.update(dt, clock.elapsedTime);
 
+  // the far buildings start as soon as their files arrive, while the rest of the city is set up
+  if (!ready && tiles) tiles.update(camera, true);
   if (ready && tiles) {
     const loading = document.body.dataset.mode === "loading";
+    const tr = quality.tier;
     if (loading) {
-      // build far meshes quickly behind the loading screen
-      const tr = quality.tier;
+      // behind the loading screen, the buildings where the opening glide heads, as fast as possible; the city
+      // shows as soon as they stand
       tiles.setTier({ ...tr, budgetMs: 40 });
       tiles.update(camera);
       tiles.setTier(tr);
-      progress(0.5 + 0.5 * tiles.farProgress);
-      if (tiles.farProgress >= 1) {
+      streetCells?.update(revealAt!, 50);
+      progress(0.5 + 0.5 * tiles.readyShare(revealAt!, REVEAL_R));
+      if (tiles.readyAround(revealAt!, REVEAL_R) && (streetCells?.readyAround(revealAt!, REVEAL_R) ?? true)) {
         loader.done();
         hud.setMode("explore");
-        setTimeout(() => void game?.prepare(), 1500); // physics and the cat, so a tap drops her at once
+        tiles.revealed = true;
+        laterFrom = performance.now() + 5500; // (after the glide: it stays smooth)
+        later.unshift(() => void game?.prepare()); // physics and the cat, so a tap drops her at once
         setTimeout(() => { if (!fly && !game?.active) goTo(idx.hotspots.findIndex((h) => h.id === "overview"), false, 4.5); }, 700); // glide down to the peninsula
       }
     } else {
+      // the rest of the city fills in, nearest the glide's end first, with a little more time a frame
+      const filling = tiles.farProgress < 1;
+      if (!filling && tiles.buildNear) { tiles.buildNear = null; if (isTouch) tiles.stopWorkers(); }
+      if (filling) tiles.setTier({ ...tr, budgetMs: Math.max(tr.budgetMs, 8) });
       tiles.update(camera);
-      quality.sample();
+      if (filling) tiles.setTier(tr);
+      // the streets where the camera looks (or Badem walks), then the rest
+      if (streetCells && !streetCells.done) streetCells.update(game?.active ? game.position : controls.target, filling || later.length ? 3 : 6);
+      // then the street-level pieces, one a frame
+      if (later.length && land && performance.now() > laterFrom) later.shift()!();
+      // (the frame rate says nothing about the device while the city is still being made)
+      if (!filling && !later.length && (streetCells?.done ?? true)) quality.sample();
     }
   }
 

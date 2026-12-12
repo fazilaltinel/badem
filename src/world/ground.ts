@@ -1,39 +1,54 @@
 // Terrain (draped ground texture, water cut out by alpha), sea, quay walls, streets and trees.
 import * as THREE from "three";
 import { dataUrl, type CityIndex, type Terrain } from "./data";
-import { Builder, rand } from "./geom";
+import { Builder, rand, releaseAfterUpload, solidGeometry } from "./geom";
 
 export const SEA_Y = 0;
 
-export async function makeTerrainMesh(idx: CityIndex, t: Terrain): Promise<THREE.Mesh> {
+/**
+ * The ground: the terrain grid under the ground texture, in square pieces of at most 128 × 128 cells. Each
+ * piece stays under 65,536 vertices, so it is indexed with 16 bits: some GPUs (phone emulators among them)
+ * drop a mesh indexed with 32, and pieces out of view are skipped.
+ */
+export async function makeTerrainMesh(idx: CityIndex, t: Terrain): Promise<THREE.Group> {
   const { w, h, cell, x0, z0 } = t;
-  const pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2);
   const gw = idx.ground.w * idx.ground.res, gh = idx.ground.h * idx.ground.res;
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const k = j * w + i, x = x0 + i * cell, z = z0 + j * cell;
-    pos.set([x, t.data[k], z], k * 3);
-    uv.set([(x - idx.box.x0) / gw, 1 - (z - idx.box.z0) / gh], k * 2);
-  }
-  const index = new Uint32Array((w - 1) * (h - 1) * 6);
-  let p = 0;
-  for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) {
-    const a = j * w + i, b = a + 1, c = a + w, d = c + 1;
-    index.set([a, c, b, b, c, d], p);
-    p += 6;
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  g.setIndex(new THREE.BufferAttribute(index, 1));
-  g.computeVertexNormals();
-
   const tex = await new THREE.TextureLoader().loadAsync(dataUrl(idx.city, "ground.png"));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5 });
-  const mesh = new THREE.Mesh(g, mat);
-  mesh.receiveShadow = true;
-  return mesh;
+  const group = new THREE.Group();
+  const PIECE = 128;
+  for (let j0 = 0; j0 < h - 1; j0 += PIECE) for (let i0 = 0; i0 < w - 1; i0 += PIECE) {
+    const pw = Math.min(PIECE, w - 1 - i0) + 1, ph = Math.min(PIECE, h - 1 - j0) + 1; // vertices across, down
+    const pos = new Float32Array(pw * ph * 3), uv = new Float32Array(pw * ph * 2), nrm = new Float32Array(pw * ph * 3);
+    for (let j = 0; j < ph; j++) for (let i = 0; i < pw; i++) {
+      const k = j * pw + i, gi = i0 + i, gj = j0 + j, x = x0 + gi * cell, z = z0 + gj * cell;
+      pos[k * 3] = x; pos[k * 3 + 1] = t.data[gj * w + gi]; pos[k * 3 + 2] = z;
+      uv[k * 2] = (x - idx.box.x0) / gw; uv[k * 2 + 1] = 1 - (z - idx.box.z0) / gh;
+      // (the normal from the whole grid, so neighbouring pieces light their shared edge alike)
+      const hx = t.data[gj * w + Math.min(w - 1, gi + 1)] - t.data[gj * w + Math.max(0, gi - 1)];
+      const hz = t.data[Math.min(h - 1, gj + 1) * w + gi] - t.data[Math.max(0, gj - 1) * w + gi];
+      const sx = (gi > 0 && gi < w - 1 ? 2 : 1) * cell, sz = (gj > 0 && gj < h - 1 ? 2 : 1) * cell;
+      const nx = -hx / sx, nz = -hz / sz, l = Math.hypot(nx, 1, nz);
+      nrm[k * 3] = nx / l; nrm[k * 3 + 1] = 1 / l; nrm[k * 3 + 2] = nz / l;
+    }
+    const index = new Uint16Array((pw - 1) * (ph - 1) * 6);
+    let p = 0;
+    for (let j = 0; j < ph - 1; j++) for (let i = 0; i < pw - 1; i++) {
+      const a = j * pw + i, b = a + 1, c = a + pw, d = c + 1;
+      index[p++] = a; index[p++] = c; index[p++] = b; index[p++] = b; index[p++] = c; index[p++] = d;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    g.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
 }
 
 export function makeQuays(idx: CityIndex, t: Terrain): THREE.Mesh {
@@ -203,13 +218,25 @@ function zebras(b: Builder, idx: CityIndex, t: Terrain) {
   }
 }
 
-export function makeRoads(idx: CityIndex, t: Terrain): { mesh: THREE.Mesh; bridges: THREE.BufferGeometry; profiles: RoadProfile[]; collision: THREE.BufferGeometry } {
-  const b = new Builder();
-  const paint = new Builder();
-  const decks = new Builder();
-  // what Badem walks on: street surfaces, each with a gentle ramp down to the ground on both sides (bare
-  // edges would be ledges at the height of her middle)
-  const coll = new Builder();
+/** The streets, laid in square cells as they are needed (see makeRoads). */
+/** The street surfaces Badem walks on, and the bridge decks. */
+export interface RoadSolids { bridges: THREE.BufferGeometry; collision: THREE.BufferGeometry }
+
+export interface StreetCells {
+  /** builds the cells nearest p, for at most budgetMs */
+  update(p: THREE.Vector3, budgetMs: number): void;
+  /** whether every cell within r of p is built */
+  readyAround(p: THREE.Vector3, r: number): boolean;
+  readonly done: boolean;
+}
+
+/**
+ * The streets. What other things need of them is made at once: their profiles (where props and people
+ * stand), the surface Badem walks on and the bridge decks. What is only seen, the paved surfaces, lane
+ * markings, rails and kerbs, is laid cell by cell (CELL metres square) as the camera nears, nearest first,
+ * a few milliseconds a frame; the first cells come before the city shows.
+ */
+export function makeRoads(idx: CityIndex, t: Terrain): { mesh: THREE.Group; profiles: RoadProfile[]; solids: () => RoadSolids; cells: StreetCells } {
   DRAPE = t;
   const profiles = idx.roads.map((r) => roadProfile(r, t));
   taperJoins(profiles);
@@ -217,112 +244,171 @@ export function makeRoads(idx: CityIndex, t: Terrain): { mesh: THREE.Mesh; bridg
   freeWidths(profiles);
   clearOverlaps(profiles);
   blendLaneBands(profiles);
-  for (let ri = 0; ri < idx.roads.length; ri++) {
+  // each point's sideways direction along its street
+  const sidesOf = (pts: [number, number][]) => pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)];
+    let dx = c[0] - a[0], dz = c[1] - a[1];
+    const l = Math.hypot(dx, dz) || 1;
+    dx /= l; dz /= l;
+    return [-dz, dx];
+  });
+  const sideCache = new Map<number, number[][]>();
+  const sides = (ri: number) => sideCache.get(ri) ?? (sideCache.set(ri, sidesOf(profiles[ri].pts)), sideCache.get(ri)!);
+
+  /** One stretch of a street (point i-1 to i of street ri), into whichever builders are given. */
+  const emit = (ri: number, i: number, b: Builder | null, coll: Builder | null, decks: Builder | null) => {
     const r = idx.roads[ri], prof = profiles[ri];
     const { pts, ys, hw, wf } = prof;
     const col = ROAD_COLORS[r.c];
     // paving: footways, squares and steps in stone flags; most old-city streets and lanes in setts
     // (Arnavut kaldırımı); main roads and bridges stay asphalt
     const pave = r.b ? 0 : r.c === 3 || r.c === 4 ? 2 : (r.c === 1 || r.c === 2) && Math.abs(r.p[0] * 7 + r.p[1] * 13) % 10 < 7 ? 1 : 0;
-    const sides = pts.map((p, i) => {
-      const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)];
-      let dx = c[0] - a[0], dz = c[1] - a[1];
-      const l = Math.hypot(dx, dz) || 1;
-      dx /= l; dz /= l;
-      return [-dz, dx];
-    });
-    laneMarkings(paint, prof, sides);
-    for (let i = 1; i < pts.length; i++) {
-      const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
-      const [nax, naz] = sides[i - 1], [nbx, nbz] = sides[i];
-      let ya = ys[i - 1], yb = ys[i];
-      const L = (x: number, z: number, nx: number, nz: number, s: number, y: number): THREE.Vector3Tuple => [x + nx * s, y, z + nz * s];
-      const ha = hw * wf[i - 1], hb = hw * wf[i];
-      // a tram track laid in a street or square: no bed of its own, only the rails set in that paving
-      const inStreet = !!prof.cover && prof.cover[i - 1] >= 0 && prof.cover[i] >= 0;
-      // the surface follows the ground across its width too (a level ribbon would float on one side of a hill
-      // and sink on the other), so it is sampled every few metres
-      const lift = prof.cover ? Math.max(prof.cover[i - 1], prof.cover[i], ROAD_LIFT[r.c]) : ROAD_LIFT[r.c];
-      const segL = Math.hypot(bx - ax, bz - az);
-      const nA = r.b ? 1 : Math.max(1, Math.ceil(segL / 4.5)), nC = r.b ? 1 : Math.max(1, Math.ceil((ha + hb) / 4.5));
-      const P = (fa: number, fc: number, dy = 0): THREE.Vector3Tuple => {
-        const nx = nax + (nbx - nax) * fa, nz = naz + (nbz - naz) * fa, h = (ha + (hb - ha) * fa) * (fc * 2 - 1);
-        const x = ax + (bx - ax) * fa + nx * h, z = az + (bz - az) * fa + nz * h;
-        return [x, (r.b ? ya + (yb - ya) * fa : t.height(x, z) + lift) + dy, z];
-      };
-      if (!inStreet) {
-        const k0 = b.pat.length;
-        for (let ia = 0; ia < nA; ia++) for (let ic = 0; ic < nC; ic++) {
-          const f0 = ia / nA, f1 = (ia + 1) / nA, c0 = ic / nC, c1 = (ic + 1) / nC;
-          b.quad(P(f0, c0), P(f0, c1), P(f1, c1), P(f1, c0), col);
-        }
-        if (pave) { // paving type and the street's direction, for the road shader
-          const dl = segL || 1;
-          for (let k = k0; k < b.pat.length; k += 4) { b.pat[k] = pave; b.pat[k + 1] = (bx - ax) / dl; b.pat[k + 2] = (bz - az) / dl; }
-        }
-        for (let ic = 0; ic < nC; ic++) coll.quad(P(0, ic / nC), P(0, (ic + 1) / nC), P(1, (ic + 1) / nC), P(1, ic / nC), col);
-        if (!r.b) for (const s of [-1, 1]) {
-          const RAMP = 0.8;
-          const ox = (x: number, nx: number, w: number) => x + nx * s * w;
-          const ga = t.height(ox(ax, nax, ha + RAMP), ox(az, naz, ha + RAMP)) - 0.02, gb = t.height(ox(bx, nbx, hb + RAMP), ox(bz, nbz, hb + RAMP)) - 0.02;
-          const a0 = P(0, s > 0 ? 1 : 0), b0 = P(1, s > 0 ? 1 : 0);
-          const a1: THREE.Vector3Tuple = [ox(ax, nax, ha + RAMP), Math.min(ga, a0[1]), ox(az, naz, ha + RAMP)];
-          const b1: THREE.Vector3Tuple = [ox(bx, nbx, hb + RAMP), Math.min(gb, b0[1]), ox(bz, nbz, hb + RAMP)];
-          coll.quad(a0, b0, b1, a1, col);
-        }
+    const sd = sides(ri);
+    const [nax, naz] = sd[i - 1], [nbx, nbz] = sd[i];
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    let ya = ys[i - 1], yb = ys[i];
+    const L = (x: number, z: number, nx: number, nz: number, s: number, y: number): THREE.Vector3Tuple => [x + nx * s, y, z + nz * s];
+    const ha = hw * wf[i - 1], hb = hw * wf[i];
+    // a tram track laid in a street or square: no bed of its own, only the rails set in that paving
+    const inStreet = !!prof.cover && prof.cover[i - 1] >= 0 && prof.cover[i] >= 0;
+    // the surface follows the ground across its width too (a level ribbon would float on one side of a hill
+    // and sink on the other), so it is sampled every few metres
+    const lift = prof.cover ? Math.max(prof.cover[i - 1], prof.cover[i], ROAD_LIFT[r.c]) : ROAD_LIFT[r.c];
+    const segL = Math.hypot(bx - ax, bz - az);
+    const nA = r.b ? 1 : Math.max(1, Math.ceil(segL / 4.5)), nC = r.b ? 1 : Math.max(1, Math.ceil((ha + hb) / 4.5));
+    const P = (fa: number, fc: number, dy = 0): THREE.Vector3Tuple => {
+      const nx = nax + (nbx - nax) * fa, nz = naz + (nbz - naz) * fa, h = (ha + (hb - ha) * fa) * (fc * 2 - 1);
+      const x = ax + (bx - ax) * fa + nx * h, z = az + (bz - az) * fa + nz * h;
+      return [x, (r.b ? ya + (yb - ya) * fa : t.height(x, z) + lift) + dy, z];
+    };
+    if (!inStreet) {
+      const k0 = b ? b.pat.length : 0;
+      for (let ia = 0; ia < nA; ia++) for (let ic = 0; ic < nC; ic++) {
+        const f0 = ia / nA, f1 = (ia + 1) / nA, c0 = ic / nC, c1 = (ic + 1) / nC;
+        b?.quad(P(f0, c0), P(f0, c1), P(f1, c1), P(f1, c0), col);
       }
-      if (r.b) decks.quad(L(ax, az, nax, naz, -ha, ya), L(ax, az, nax, naz, ha, ya), L(bx, bz, nbx, nbz, hb, yb), L(bx, bz, nbx, nbz, -hb, yb), col);
-      if (r.c === 5 || r.c === 6) {
-        // the rails, following the ground like the surface they lie on
-        const nR = r.b ? 1 : Math.max(1, Math.ceil(segL / 2));
-        for (const s of [-0.72, 0.72]) {
-          const g = 0.07, f = (c: number) => 0.5 + c / (2 * Math.max(ha, 0.8));
-          const dy = inStreet ? 0.025 : 0.04;
-          for (let k = 0; k < nR; k++) {
-            const f0 = k / nR, f1 = (k + 1) / nR;
-            b.quad(P(f0, f(s - g), dy), P(f0, f(s + g), dy), P(f1, f(s + g), dy), P(f1, f(s - g), dy), RAIL);
-          }
-        }
+      if (pave && b) { // paving type and the street's direction, for the road shader
+        const dl = segL || 1;
+        for (let k = k0; k < b.pat.length; k += 4) { b.pat.set(k, pave); b.pat.set(k + 1, (bx - ax) / dl); b.pat.set(k + 2, (bz - az) / dl); }
       }
-      if (r.b) {
-        // one deck under the bridge's parallel ways (carriageways, tram, footways), so no water shows
-        // between them; its fascia runs along the outside
-        // (a little narrower where the bridge comes down to the street)
-        const endFade = (d: number) => { const e = Math.min(1, d / 6); return e * e * (3 - 2 * e); };
-        const [ra, rb] = prof.ends;
-        const ea = endFade(Math.min(ra + prof.along[i - 1], rb + prof.total - prof.along[i - 1])), eb = endFade(Math.min(ra + prof.along[i], rb + prof.total - prof.along[i]));
-        // (only on the quay: where there is water below, the slab stays full width to the very end)
-        const wet = (x: number, z: number, nx: number, nz: number, w: number) => t.height(x + nx * w, z + nz * w) < 1.62 || t.height(x - nx * w, z - nz * w) < 1.62;
-        const fa = wet(ax, az, nax, naz, ha + 1.4) ? 1 : ea, fb = wet(bx, bz, nbx, nbz, hb + 1.4) ? 1 : eb;
-        const Wa = ha + (1.1 + 0.3 * prof.rampW[i - 1]) * fa, Wb = hb + (1.1 + 0.3 * prof.rampW[i]) * fb;
-        // the slab lies at carriageway level, also under a footway (which stands a kerb higher)
-        const dk = kerbAt(r.c, r.b, ra + prof.along[i - 1], ra + prof.total + rb), dkb = kerbAt(r.c, r.b, ra + prof.along[i], ra + prof.total + rb);
-        if (dk || dkb) for (const s of [-1, 1]) { // the kerb faces
-          b.quad(L(ax, az, nax, naz, s * ha, ya - dk - 0.06), L(bx, bz, nbx, nbz, s * hb, yb - dkb - 0.06), L(bx, bz, nbx, nbz, s * hb, yb), L(ax, az, nax, naz, s * ha, ya), KERB_COL);
-        }
-        ya -= dk; yb -= dkb;
-        // past the ends by a metre and a half, so no hairline of water shows where the bridge meets the quay
-        const sl = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / sl, uz = (bz - az) / sl;
-        const xa = i === 1 ? 1.5 : 0, xb = i === pts.length - 1 ? 1.5 : 0;
-        b.quad(L(ax - ux * xa, az - uz * xa, nax, naz, -Wa, ya - 0.06), L(ax - ux * xa, az - uz * xa, nax, naz, Wa, ya - 0.06), L(bx + ux * xb, bz + uz * xb, nbx, nbz, Wb, yb - 0.06), L(bx + ux * xb, bz + uz * xb, nbx, nbz, -Wb, yb - 0.06), DECK);
-        decks.quad(L(ax, az, nax, naz, -Wa, ya - 0.06), L(ax, az, nax, naz, Wa, ya - 0.06), L(bx, bz, nbx, nbz, Wb, yb - 0.06), L(bx, bz, nbx, nbz, -Wb, yb - 0.06), DECK);
-        for (const s of [-1, 1]) {
-          b.quad(L(ax, az, nax, naz, s * Wa, ya - 1.2), L(bx, bz, nbx, nbz, s * Wb, yb - 1.2), L(bx, bz, nbx, nbz, s * Wb, yb - 0.06), L(ax, az, nax, naz, s * Wa, ya - 0.06), DECK);
+      if (coll) for (let ic = 0; ic < nC; ic++) coll.quad(P(0, ic / nC), P(0, (ic + 1) / nC), P(1, (ic + 1) / nC), P(1, ic / nC), col);
+      if (!r.b && coll) for (const s of [-1, 1]) {
+        const RAMP = 0.8;
+        const ox = (x: number, nx: number, w: number) => x + nx * s * w;
+        const ga = t.height(ox(ax, nax, ha + RAMP), ox(az, naz, ha + RAMP)) - 0.02, gb = t.height(ox(bx, nbx, hb + RAMP), ox(bz, nbz, hb + RAMP)) - 0.02;
+        const a0 = P(0, s > 0 ? 1 : 0), b0 = P(1, s > 0 ? 1 : 0);
+        const a1: THREE.Vector3Tuple = [ox(ax, nax, ha + RAMP), Math.min(ga, a0[1]), ox(az, naz, ha + RAMP)];
+        const b1: THREE.Vector3Tuple = [ox(bx, nbx, hb + RAMP), Math.min(gb, b0[1]), ox(bz, nbz, hb + RAMP)];
+        coll.quad(a0, b0, b1, a1, col);
+      }
+    }
+    if (r.b) decks?.quad(L(ax, az, nax, naz, -ha, ya), L(ax, az, nax, naz, ha, ya), L(bx, bz, nbx, nbz, hb, yb), L(bx, bz, nbx, nbz, -hb, yb), col);
+    if ((r.c === 5 || r.c === 6) && b) {
+      // the rails, following the ground like the surface they lie on
+      const nR = r.b ? 1 : Math.max(1, Math.ceil(segL / 2));
+      for (const s of [-0.72, 0.72]) {
+        const g = 0.07, f = (c: number) => 0.5 + c / (2 * Math.max(ha, 0.8));
+        const dy = inStreet ? 0.025 : 0.04;
+        for (let k = 0; k < nR; k++) {
+          const f0 = k / nR, f1 = (k + 1) / nR;
+          b.quad(P(f0, f(s - g), dy), P(f0, f(s + g), dy), P(f1, f(s + g), dy), P(f1, f(s - g), dy), RAIL);
         }
       }
     }
+    if (r.b) {
+      // one deck under the bridge's parallel ways (carriageways, tram, footways), so no water shows
+      // between them; its fascia runs along the outside
+      // (a little narrower where the bridge comes down to the street)
+      const endFade = (d: number) => { const e = Math.min(1, d / 6); return e * e * (3 - 2 * e); };
+      const [ra, rb] = prof.ends;
+      const ea = endFade(Math.min(ra + prof.along[i - 1], rb + prof.total - prof.along[i - 1])), eb = endFade(Math.min(ra + prof.along[i], rb + prof.total - prof.along[i]));
+      // (only on the quay: where there is water below, the slab stays full width to the very end)
+      const wet = (x: number, z: number, nx: number, nz: number, w: number) => t.height(x + nx * w, z + nz * w) < 1.62 || t.height(x - nx * w, z - nz * w) < 1.62;
+      const fa = wet(ax, az, nax, naz, ha + 1.4) ? 1 : ea, fb = wet(bx, bz, nbx, nbz, hb + 1.4) ? 1 : eb;
+      const Wa = ha + (1.1 + 0.3 * prof.rampW[i - 1]) * fa, Wb = hb + (1.1 + 0.3 * prof.rampW[i]) * fb;
+      // the slab lies at carriageway level, also under a footway (which stands a kerb higher)
+      const dk = kerbAt(r.c, r.b, ra + prof.along[i - 1], ra + prof.total + rb), dkb = kerbAt(r.c, r.b, ra + prof.along[i], ra + prof.total + rb);
+      if ((dk || dkb) && b) for (const s of [-1, 1]) { // the kerb faces
+        b.quad(L(ax, az, nax, naz, s * ha, ya - dk - 0.06), L(bx, bz, nbx, nbz, s * hb, yb - dkb - 0.06), L(bx, bz, nbx, nbz, s * hb, yb), L(ax, az, nax, naz, s * ha, ya), KERB_COL);
+      }
+      ya -= dk; yb -= dkb;
+      // past the ends by a metre and a half, so no hairline of water shows where the bridge meets the quay
+      const sl = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / sl, uz = (bz - az) / sl;
+      const xa = i === 1 ? 1.5 : 0, xb = i === pts.length - 1 ? 1.5 : 0;
+      b?.quad(L(ax - ux * xa, az - uz * xa, nax, naz, -Wa, ya - 0.06), L(ax - ux * xa, az - uz * xa, nax, naz, Wa, ya - 0.06), L(bx + ux * xb, bz + uz * xb, nbx, nbz, Wb, yb - 0.06), L(bx + ux * xb, bz + uz * xb, nbx, nbz, -Wb, yb - 0.06), DECK);
+      decks?.quad(L(ax, az, nax, naz, -Wa, ya - 0.06), L(ax, az, nax, naz, Wa, ya - 0.06), L(bx, bz, nbx, nbz, Wb, yb - 0.06), L(bx, bz, nbx, nbz, -Wb, yb - 0.06), DECK);
+      if (b) for (const s of [-1, 1]) {
+        b.quad(L(ax, az, nax, naz, s * Wa, ya - 1.2), L(bx, bz, nbx, nbz, s * Wb, yb - 1.2), L(bx, bz, nbx, nbz, s * Wb, yb - 0.06), L(ax, az, nax, naz, s * Wa, ya - 0.06), DECK);
+      }
+    }
+  };
+
+  // each stretch filed under the cell of its middle
+  const CELL = 500;
+  const cellKey = (x: number, z: number) => `${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`;
+  const cellStretches = new Map<string, number[]>(); // ri, i pairs
+  const cellRoads = new Map<string, number[]>(); // streets whose lane markings go with the cell
+  for (let ri = 0; ri < idx.roads.length; ri++) {
+    const pts = profiles[ri].pts;
+    for (let i = 1; i < pts.length; i++) {
+      const k = cellKey((pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2);
+      (cellStretches.get(k) ?? cellStretches.set(k, []).get(k)!).push(ri, i);
+    }
+    const mid = pts[Math.floor(pts.length / 2)];
+    const k = cellKey(mid[0], mid[1]);
+    (cellRoads.get(k) ?? cellRoads.set(k, []).get(k)!).push(ri);
   }
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+
+  // the cells, as they are needed: each one's surfaces and markings, one mesh each
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   pavingShader(mat);
-  const m = new THREE.Mesh(b.build(), mat);
-  m.receiveShadow = true;
-  zebras(paint, idx, t);
-  if (!paint.empty) {
-    const pm = new THREE.Mesh(paint.build(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-    pm.receiveShadow = true;
-    m.add(pm);
-  }
-  return { mesh: m, bridges: decks.build(), profiles, collision: coll.build() };
+  const paintMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const m = new THREE.Group();
+  const add = (g: THREE.BufferGeometry, material: THREE.Material) => {
+    const part = new THREE.Mesh(g, material);
+    part.receiveShadow = true;
+    releaseAfterUpload(part); // (drawn only: Badem walks on the collision surface)
+    m.add(part);
+  };
+  // the zebra crossings, all at once (few)
+  const zebra = new Builder({ wall: false, pat: false });
+  zebras(zebra, idx, t);
+  if (!zebra.empty) add(zebra.build({ wall: false, pat: false, normals: false }), paintMat);
+  const pending = new Set([...cellStretches.keys(), ...cellRoads.keys()]);
+  const centre = (k: string) => { const [i, j] = k.split("_").map(Number); return [(i + 0.5) * CELL, (j + 0.5) * CELL]; };
+  const buildCell = (k: string) => {
+    pending.delete(k);
+    const b = new Builder({ wall: false });
+    const paint = new Builder({ wall: false, pat: false });
+    const st = cellStretches.get(k) ?? [];
+    for (let n = 0; n < st.length; n += 2) emit(st[n], st[n + 1], b, null, null);
+    for (const ri of cellRoads.get(k) ?? []) laneMarkings(paint, profiles[ri], sides(ri));
+    if (!b.empty) add(b.build({ wall: false, pat3: true, normals: false }), mat); // (the paving shader reads aPat.xyz only)
+    if (!paint.empty) add(paint.build({ wall: false, pat: false, normals: false }), paintMat);
+  };
+  const cells: StreetCells = {
+    update(p, budgetMs) {
+      if (!pending.size) return;
+      const t0 = performance.now();
+      const order = [...pending].sort((a, c) => { const [ax, az] = centre(a), [cx, cz] = centre(c); return Math.hypot(ax - p.x, az - p.z) - Math.hypot(cx - p.x, cz - p.z); });
+      for (const k of order) { buildCell(k); if (performance.now() - t0 > budgetMs) break; }
+    },
+    readyAround(p, r) {
+      for (const k of pending) { const [x, z] = centre(k); if (Math.hypot(x - p.x, z - p.z) <= r + CELL * 0.71) return false; } // (any cell reaching into the circle)
+      return true;
+    },
+    get done() { return pending.size === 0; },
+  };
+  // what Badem walks on, made when her physics is: the street surfaces, each with a gentle ramp down to the
+  // ground on both sides (bare edges would be ledges at the height of her middle), and the bridge decks
+  let made: RoadSolids | null = null;
+  const solids = () => {
+    if (made) return made;
+    const decks = new Builder({ col: false, wall: false, pat: false }), coll = new Builder({ col: false, wall: false, pat: false });
+    for (let ri = 0; ri < idx.roads.length; ri++) for (let i = 1; i < profiles[ri].pts.length; i++) emit(ri, i, null, coll, decks);
+    return (made = { bridges: solidGeometry(decks), collision: solidGeometry(coll) });
+  };
+  return { mesh: m, profiles, solids, cells };
 }
 
 export function makeTrees(idx: CityIndex, t: Terrain): THREE.Group {

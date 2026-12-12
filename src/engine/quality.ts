@@ -3,6 +3,7 @@ export type TierName = "lowest" | "low" | "medium" | "high" | "ultra";
 export interface Tier {
   name: TierName;
   pixelRatio: number;
+  touchPixelRatio: number; // phones: a small, dense screen (no multisampling there: the density smooths edges)
   shadows: 0 | 1024 | 2048 | 4096;
   rFull: number;  // metres from the camera: full detail
   rLite: number;  //                         lite detail
@@ -11,15 +12,15 @@ export interface Tier {
 }
 
 export const TIERS: Tier[] = [
-  { name: "lowest", pixelRatio: 0.75, shadows: 0, rFull: 0, rLite: 260, fogFar: 4500, budgetMs: 3 },
-  { name: "low", pixelRatio: 1, shadows: 0, rFull: 160, rLite: 450, fogFar: 6500, budgetMs: 4 },
-  { name: "medium", pixelRatio: 1.25, shadows: 1024, rFull: 280, rLite: 750, fogFar: 9000, budgetMs: 5 },
-  { name: "high", pixelRatio: 1.75, shadows: 2048, rFull: 420, rLite: 1100, fogFar: 12000, budgetMs: 6 },
-  { name: "ultra", pixelRatio: 2, shadows: 4096, rFull: 650, rLite: 1600, fogFar: 15000, budgetMs: 8 },
+  { name: "lowest", pixelRatio: 0.75, touchPixelRatio: 1.25, shadows: 0, rFull: 0, rLite: 260, fogFar: 4500, budgetMs: 3 },
+  { name: "low", pixelRatio: 1, touchPixelRatio: 2, shadows: 0, rFull: 160, rLite: 450, fogFar: 6500, budgetMs: 4 },
+  { name: "medium", pixelRatio: 1.25, touchPixelRatio: 2.5, shadows: 1024, rFull: 280, rLite: 750, fogFar: 9000, budgetMs: 5 },
+  { name: "high", pixelRatio: 1.75, touchPixelRatio: 3, shadows: 2048, rFull: 420, rLite: 1100, fogFar: 12000, budgetMs: 6 },
+  { name: "ultra", pixelRatio: 2, touchPixelRatio: 3, shadows: 4096, rFull: 650, rLite: 1600, fogFar: 15000, budgetMs: 8 },
 ];
 
 const KEY = "quality";
-const isTouch = matchMedia("(pointer: coarse)").matches;
+export const isTouch = matchMedia("(pointer: coarse)").matches;
 
 export class Quality {
   choice: TierName | "auto" = (localStorage.getItem(KEY) as TierName | "auto") || "auto";

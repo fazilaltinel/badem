@@ -99,34 +99,56 @@ export class OuterCity {
     return x > b.x0 + margin && x < b.x1 - margin && z > b.z0 + margin && z < b.z1 - margin;
   }
 
-  /** Coarse ground (every other cell), a little below the detailed terrain so the two never fight. */
-  private ground(): THREE.Mesh {
+  /**
+   * Coarse ground (every other cell), a little below the detailed terrain so the two never fight. In pieces
+   * of at most 128 × 128 cells indexed with 16 bits: some GPUs drop a mesh indexed with 32.
+   */
+  private ground(): THREE.Group {
     const { x0, z0, cell, w, h, ground, land } = this.g;
     const s = 2, W = Math.floor((w - 1) / s) + 1, H = Math.floor((h - 1) / s) + 1;
-    const pos = new Float32Array(W * H * 3), col = new Float32Array(W * H * 4);
+    const pos = new Float32Array(W * H * 3), col = new Float32Array(W * H * 4), nrm = new Float32Array(W * H * 3);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const gi = Math.min(i * s, w - 1), gj = Math.min(j * s, h - 1), k = gj * w + gi, v = j * W + i;
       const x = x0 + (gi + 0.5) * cell, z = z0 + (gj + 0.5) * cell;
-      pos.set([x, ground[k] / 10 - 0.6, z], v * 3);
+      pos[v * 3] = x; pos[v * 3 + 1] = ground[k] / 10 - 0.6; pos[v * 3 + 2] = z;
       const c = land[k] === 2 ? GREEN : LAND;
       const n = 0.94 + hash(gi, gj) * 0.08;
-      col.set([c.r * n, c.g * n, c.b * n, land[k] ? 1 : 0], v * 4);
+      col[v * 4] = c.r * n; col[v * 4 + 1] = c.g * n; col[v * 4 + 2] = c.b * n; col[v * 4 + 3] = land[k] ? 1 : 0;
     }
-    const idx: number[] = [];
-    for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
-      const xa = x0 + (i * s + 0.5) * cell, za = z0 + (j * s + 0.5) * cell, xb = xa + s * cell, zb = za + s * cell;
-      if (this.insideInner(xa, za, 30) && this.insideInner(xb, zb, 30)) continue; // the detailed terrain is there
-      const a = j * W + i, b = a + 1, c = a + W, d = c + 1;
-      idx.push(a, c, b, b, c, d);
+    // (normals from the whole grid, so neighbouring pieces light their shared edge alike)
+    const y = (i: number, j: number) => pos[(Math.min(H - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))) * 3 + 1];
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const nx = -(y(i + 1, j) - y(i - 1, j)) / (2 * s * cell), nz = -(y(i, j + 1) - y(i, j - 1)) / (2 * s * cell), l = Math.hypot(nx, 1, nz), v = j * W + i;
+      nrm[v * 3] = nx / l; nrm[v * 3 + 1] = 1 / l; nrm[v * 3 + 2] = nz / l;
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute("color", new THREE.BufferAttribute(col, 4));
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, alphaTest: 0.5 }));
-    m.receiveShadow = true;
-    return m;
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, alphaTest: 0.5 });
+    const group = new THREE.Group();
+    const PIECE = 128;
+    for (let j0 = 0; j0 < H - 1; j0 += PIECE) for (let i0 = 0; i0 < W - 1; i0 += PIECE) {
+      const pw = Math.min(PIECE, W - 1 - i0) + 1, ph = Math.min(PIECE, H - 1 - j0) + 1;
+      const idx: number[] = [];
+      for (let j = 0; j < ph - 1; j++) for (let i = 0; i < pw - 1; i++) {
+        const xa = x0 + ((i0 + i) * s + 0.5) * cell, za = z0 + ((j0 + j) * s + 0.5) * cell, xb = xa + s * cell, zb = za + s * cell;
+        if (this.insideInner(xa, za, 30) && this.insideInner(xb, zb, 30)) continue; // the detailed terrain is there
+        const a = j * pw + i, b = a + 1, c = a + pw, d = c + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+      if (!idx.length) continue;
+      const pp = new Float32Array(pw * ph * 3), pc = new Float32Array(pw * ph * 4), pn = new Float32Array(pw * ph * 3);
+      for (let j = 0; j < ph; j++) for (let i = 0; i < pw; i++) {
+        const v = (j0 + j) * W + i0 + i, k = j * pw + i;
+        pp.set(pos.subarray(v * 3, v * 3 + 3), k * 3); pn.set(nrm.subarray(v * 3, v * 3 + 3), k * 3); pc.set(col.subarray(v * 4, v * 4 + 4), k * 4);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pp, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(pc, 4));
+      geo.setAttribute("normal", new THREE.BufferAttribute(pn, 3));
+      geo.setIndex(new THREE.BufferAttribute(new Uint16Array(idx), 1));
+      const m = new THREE.Mesh(geo, mat);
+      m.receiveShadow = true;
+      group.add(m);
+    }
+    return group;
   }
 
   /** (Re)build the blocks for a quality tier. */

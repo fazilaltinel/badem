@@ -74,7 +74,12 @@ export async function loadTerrain(idx: CityIndex): Promise<Terrain> {
   const q = new Int16Array(buf);
   const data = new Float32Array(q.length);
   for (let i = 0; i < q.length; i++) data[i] = q[i] / 10;
-  const { x0, z0, cell, w, h } = idx.terrain;
+  return terrainOf(idx.terrain, data);
+}
+
+/** The terrain from its grid of heights. */
+export function terrainOf(grid: { x0: number; z0: number; cell: number; w: number; h: number }, data: Float32Array): Terrain {
+  const { x0, z0, cell, w, h } = grid;
   return {
     x0, z0, cell, w, h, data,
     // Interpolates on the same two triangles per cell as the rendered terrain mesh (diagonal from
@@ -96,11 +101,15 @@ export interface BuildingRec {
   rings: [number, number][][];
 }
 
-export async function loadTile(idx: CityIndex, key: string): Promise<BuildingRec[]> {
-  const buf = await (await fetch(dataUrl(idx.city, `tiles/${key}.bin`))).arrayBuffer();
+export async function loadTile(idx: CityIndex, key: string): Promise<ArrayBuffer> {
+  return (await fetch(dataUrl(idx.city, `tiles/${key}.bin`))).arrayBuffer();
+}
+
+/** A tile's buildings from its file. */
+export function parseTile(buf: ArrayBuffer, key: string, tileSize: number): BuildingRec[] {
   const a = new Int16Array(buf);
   const [ti, tj] = key.split("_").map(Number);
-  const ox = ti * idx.tile, oz = tj * idx.tile;
+  const ox = ti * tileSize, oz = tj * tileSize;
   const out: BuildingRec[] = [];
   let p = 0;
   const n = a[p++];

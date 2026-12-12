@@ -3,8 +3,9 @@
 import * as THREE from "three";
 import type { Tier } from "../engine/quality";
 import { buildTile, type Level } from "./buildings";
-import { loadTile, type BuildingRec, type CityIndex } from "./data";
+import { loadTile, parseTile, type BuildingRec, type CityIndex, type Terrain } from "./data";
 import type { Streets } from "./streets";
+import type { TileWorkerMsg, TileWorkerResult } from "./tileWorker";
 import { pointIn, type P2 } from "./footprint";
 
 interface Tile {
@@ -15,6 +16,66 @@ interface Tile {
   mesh: (THREE.Mesh | null | undefined)[]; // per level; null = built but empty
   shown: number;
   dist: number;
+  base: number; // the lowest building base: far meshes that arrive after the reveal rise from it
+}
+const RISE = 0.6; // seconds
+
+/** The workers that build tile meshes, each with its share of the tiles. */
+class Builders {
+  private workers: Worker[] = [];
+  private busy: number[] = [];
+  private waiting = new Map<number, (g: THREE.BufferGeometry | null) => void>();
+  private next = 0;
+  failed = false;
+  /** builds waiting at each worker: few once the camera moves (they would wait there out of nearest-first order) */
+  depth = 2;
+
+  constructor(n: number, idx: CityIndex, terrain: Terrain) {
+    for (let i = 0; i < n; i++) {
+      const w = new Worker(new URL("./tileWorker.ts", import.meta.url), { type: "module" });
+      w.onmessage = (e: MessageEvent<TileWorkerResult>) => {
+        this.busy[i]--;
+        const done = this.waiting.get(e.data.id);
+        this.waiting.delete(e.data.id);
+        let g: THREE.BufferGeometry | null = null;
+        if (e.data.attrs) {
+          g = new THREE.BufferGeometry();
+          for (const a of e.data.attrs) g.setAttribute(a.name, new THREE.BufferAttribute(a.array, a.itemSize, a.normalized));
+          g.computeBoundingSphere();
+        }
+        done?.(g);
+      };
+      w.onerror = () => { this.failed = true; };
+      const init: TileWorkerMsg = { type: "init", tile: idx.tile, roads: idx.roads, bazaar: idx.bazaar, terrain: idx.terrain, heights: terrain.data };
+      w.postMessage(init);
+      this.workers.push(w);
+      this.busy.push(0);
+    }
+  }
+
+  private of(key: string) {
+    let h = 0;
+    for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
+    return Math.abs(h) % this.workers.length;
+  }
+
+  give(key: string, buf: ArrayBuffer) {
+    const m: TileWorkerMsg = { type: "tile", key, buf };
+    this.workers[this.of(key)].postMessage(m, [buf]);
+  }
+
+  /** Whether the tile's worker can take another build now. */
+  free(key: string) { return this.busy[this.of(key)] < this.depth; }
+
+  stop() { for (const w of this.workers) w.terminate(); }
+
+  build(key: string, lv: Level, done: (g: THREE.BufferGeometry | null) => void) {
+    const i = this.of(key), id = this.next++;
+    this.busy[i]++;
+    this.waiting.set(id, done);
+    const m: TileWorkerMsg = { type: "build", id, key, lv };
+    this.workers[i].postMessage(m);
+  }
 }
 
 export class TileManager {
@@ -26,14 +87,28 @@ export class TileManager {
   /** how far tiles are drawn (follows the haze, which grows with camera height) */
   range = 12000;
 
-  constructor(private idx: CityIndex, private streets: Streets, private material: THREE.Material, private tier: Tier) {
+  private builders: Builders | null = null;
+  private building = new Set<string>(); // tile:level at a worker
+
+  /** `workers`: how many to build with (none: here, a little each frame) */
+  constructor(private idx: CityIndex, private streets: Streets, private material: THREE.Material, private tier: Tier, terrain?: Terrain, workers = 0) {
+    if (terrain && workers > 0 && typeof Worker !== "undefined") {
+      try { this.builders = new Builders(workers, idx, terrain); } catch { this.builders = null; }
+    }
     this.tiles = idx.tiles.map((key) => {
       const [i, j] = key.split("_").map(Number);
-      return { key, cx: (i + 0.5) * idx.tile, cz: (j + 0.5) * idx.tile, recs: null, mesh: [], shown: -1, dist: Infinity };
+      return { key, cx: (i + 0.5) * idx.tile, cz: (j + 0.5) * idx.tile, recs: null, mesh: [], shown: -1, dist: Infinity, base: 0 };
     });
   }
 
   setTier(t: Tier) { this.tier = t; }
+
+  /** Builds here from now on, and frees the workers' memory (on a phone, once the whole city stands). */
+  stopWorkers() {
+    this.builders?.stop();
+    this.builders = null;
+    this.building.clear();
+  }
 
   /** Every building record loaded so far (for the minimap). */
   allRecs(): BuildingRec[] { return this.tiles.flatMap((t) => t.recs ?? []); }
@@ -76,7 +151,11 @@ export class TileManager {
     const queue = this.tiles.slice().sort((a, b) => Math.hypot(a.cx - near.x, a.cz - near.z) - Math.hypot(b.cx - near.x, b.cz - near.z));
     const worker = async () => {
       for (let t = queue.shift(); t; t = queue.shift()) {
-        t.recs = await loadTile(this.idx, t.key);
+        const buf = await loadTile(this.idx, t.key);
+        t.recs = parseTile(buf, t.key, this.idx.tile);
+        this.builders?.give(t.key, buf);
+        t.base = t.recs.reduce((m, r) => Math.min(m, r.base), Infinity);
+        if (!Number.isFinite(t.base)) t.base = 0;
         this.buildingCount += t.recs.length;
         this.loaded++;
         onProgress(this.loaded / this.tiles.length);
@@ -89,6 +168,23 @@ export class TileManager {
     return this.tiles.filter((t) => t.mesh[0] !== undefined).length / this.tiles.length;
   }
 
+  /** The share of tiles within r of p that have their buildings (downloaded and built for the far view). */
+  readyShare(p: THREE.Vector3, r: number): number {
+    const near = this.tiles.filter((t) => Math.hypot(t.cx - p.x, t.cz - p.z) <= r);
+    return near.length ? near.filter((t) => t.recs !== null && t.mesh[0] !== undefined).length / near.length : 1;
+  }
+
+  /** Whether every tile within r of p has its buildings (downloaded and built for the far view). */
+  readyAround(p: THREE.Vector3, r: number): boolean {
+    return this.tiles.every((t) => Math.hypot(t.cx - p.x, t.cz - p.z) > r || (t.recs !== null && t.mesh[0] !== undefined));
+  }
+
+  /** Where to build first, while the city is filling in (the place the camera is heading for). */
+  buildNear: THREE.Vector3 | null = null;
+  /** Once the city is on screen, far meshes that arrive rise into place instead of appearing at once. */
+  revealed = false;
+  private rising: { m: THREE.Mesh; base: number; t: number }[] = [];
+
   /** While Badem plays, what she touches must match what is drawn: full detail at least this close. */
   minFull = 0;
 
@@ -98,25 +194,56 @@ export class TileManager {
     return 0;
   }
 
-  update(camera: THREE.Camera) {
+  private last = performance.now();
+  /** Far meshes rising from their tile's ground: scaled up about its lowest base, eased. */
+  private rise() {
+    const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    if (!this.rising.length) return;
+    for (const r of this.rising) {
+      r.t = Math.min(1, r.t + dt / RISE);
+      const s = 1 - (1 - r.t) ** 3;
+      r.m.scale.y = Math.max(0.001, s);
+      r.m.position.y = r.base * (1 - s);
+    }
+    this.rising = this.rising.filter((r) => r.t < 1);
+  }
+
+  private place(t: Tile, lv: Level, g: THREE.BufferGeometry | null) {
+    if (!g) { t.mesh[lv] = null; return; }
+    const m = new THREE.Mesh(g, this.material);
+    m.castShadow = m.receiveShadow = true;
+    m.visible = false;
+    this.group.add(m);
+    t.mesh[lv] = m;
+    if (lv === 0 && this.revealed) { m.scale.y = 0.001; m.position.y = t.base; this.rising.push({ m, base: t.base, t: 0 }); }
+  }
+
+  /** `farOnly`: while the city is being set up, only the far meshes (the camera is not in place yet) */
+  update(camera: THREE.Camera, farOnly = false) {
+    // (before the city shows, its order is fixed: the glide's end outwards, so the workers may queue more)
+    if (this.builders) this.builders.depth = this.revealed ? 2 : 24;
     const cp = camera.position;
     for (const t of this.tiles) t.dist = Math.hypot(t.cx - cp.x, t.cz - cp.z, Math.max(0, cp.y - 40) * 0.8);
-    const order = this.tiles.filter((t) => t.recs).sort((a, b) => a.dist - b.dist);
+    const bn = this.buildNear;
+    const key = (t: Tile) => (bn ? Math.hypot(t.cx - bn.x, t.cz - bn.z) : t.dist);
+    const order = this.tiles.filter((t) => t.recs).sort((a, b) => key(a) - key(b));
     const t0 = performance.now();
     for (const t of order) {
-      const want = this.want(t.dist);
+      const want = farOnly ? 0 : this.want(t.dist);
       // build what is missing: far always (so nothing pops out), then the wanted level
       for (const lv of [0, want] as Level[]) {
         if (t.mesh[lv] !== undefined) continue;
+        const b = this.builders && !this.builders.failed ? this.builders : null;
+        if (b) {
+          const k = `${t.key}:${lv}`;
+          if (this.building.has(k) || !b.free(t.key)) continue;
+          this.building.add(k);
+          b.build(t.key, lv, (g) => { this.building.delete(k); if (t.mesh[lv] === undefined) this.place(t, lv, g); else g?.dispose(); });
+          continue;
+        }
         if (performance.now() - t0 > this.tier.budgetMs) break;
-        const g = buildTile(t.recs!, lv, this.streets);
-        if (g) {
-          const m = new THREE.Mesh(g, this.material);
-          m.castShadow = m.receiveShadow = true;
-          m.visible = false;
-          this.group.add(m);
-          t.mesh[lv] = m;
-        } else t.mesh[lv] = null;
+        this.place(t, lv, buildTile(t.recs!, lv, this.streets));
       }
       // show the best level available up to the wanted one
       let show = -1;
@@ -135,6 +262,7 @@ export class TileManager {
         }
       }
     }
+    this.rise();
     this.stats.far = this.stats.lite = this.stats.full = this.stats.tris = 0;
     for (const t of this.tiles) {
       if (t.shown === 0) this.stats.far++; else if (t.shown === 1) this.stats.lite++; else if (t.shown === 2) this.stats.full++;

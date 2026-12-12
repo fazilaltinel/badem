@@ -53,6 +53,9 @@ export class Input {
     pad.addEventListener("pointercancel", end);
     for (const b of this.ui.querySelectorAll<HTMLButtonElement>("button")) {
       const a = b.dataset.a!;
+      // back to the map on the finger's lift, as a button does: on its touch, the badge that slides into its
+      // place as the controls go would take the tap and leave the city
+      if (a === "exit") { b.addEventListener("click", () => this.actions.add("exit")); continue; }
       b.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
         if (a === "jump") this.userJump = true;

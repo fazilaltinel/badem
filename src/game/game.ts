@@ -28,7 +28,8 @@ export interface GameDeps {
   idx: CityIndex;
   terrain: Terrain;
   tileGeometry: (key: string) => THREE.BufferGeometry | null;
-  roads: THREE.BufferGeometry;
+  /** the street surfaces and the bridge decks, made when they are first needed */
+  roads: () => { collision: THREE.BufferGeometry; bridges: THREE.BufferGeometry };
   statics: THREE.BufferGeometry[];
   /** whether a point is within a building's walls (seen from inside, its walls are not drawn) */
   inside?: (x: number, y: number, z: number) => boolean;
@@ -127,7 +128,8 @@ export class Game {
       // the repainted model; the procedural cat stays as a fallback if it can't load
       try { this.cat = await BademModel.load(`${import.meta.env.BASE_URL}models/badem.glb`); }
       catch (e) { console.warn("Badem model failed to load, using the procedural cat", e); }
-      return Physics.create(this.d.terrain, this.isLand!, this.d.tileGeometry, this.d.idx.tile, this.d.roads, this.d.statics, R);
+      const roads = this.d.roads();
+      return Physics.create(this.d.terrain, this.isLand!, this.d.tileGeometry, this.d.idx.tile, roads.collision, [roads.bridges, ...this.d.statics], R);
     })();
     return this.loading;
   }

@@ -7,17 +7,68 @@ export type V3 = THREE.Vector3Tuple;
 const NO_WALL = [0, 0, 0, 0];
 const NO_PAT = [0, 0, 0, 0];
 
+/**
+ * A growing list of 32-bit floats (a quarter of the memory of a JS number list), kept in chunks so growing
+ * never copies: the chunks start small and double up to a cap, and are joined once at the end. Chunk sizes
+ * are multiples of 12, so runs of 3 or 4 never straddle two chunks.
+ */
+export class Floats {
+  private chunks: Float32Array[] = [];
+  private starts: number[] = [];
+  private cur = new Float32Array(0);
+  private at = 0;
+  length = 0;
+  private grow() {
+    const size = Math.min(12 * 8192, Math.max(12 * 128, this.cur.length * 2));
+    this.cur = new Float32Array(size);
+    this.chunks.push(this.cur);
+    this.starts.push(this.length);
+    this.at = 0;
+  }
+  push3(a: number, b: number, c: number) {
+    if (this.at + 3 > this.cur.length) this.grow();
+    const d = this.cur, i = this.at; d[i] = a; d[i + 1] = b; d[i + 2] = c;
+    this.at = i + 3; this.length += 3;
+  }
+  push4(a: number, b: number, c: number, e: number) {
+    if (this.at + 4 > this.cur.length) this.grow();
+    const d = this.cur, i = this.at; d[i] = a; d[i + 1] = b; d[i + 2] = c; d[i + 3] = e;
+    this.at = i + 4; this.length += 4;
+  }
+  /** overwrite a value already pushed (most often one of the last few: searched from the end) */
+  set(i: number, v: number) {
+    let c = this.chunks.length - 1;
+    while (this.starts[c] > i) c--;
+    this.chunks[c][i - this.starts[c]] = v;
+  }
+  /** the values in one array; the list is empty afterwards */
+  take(): Float32Array {
+    const out = new Float32Array(this.length);
+    for (let c = 0; c < this.chunks.length; c++) {
+      const n = Math.min(this.chunks[c].length, this.length - this.starts[c]);
+      out.set(n === this.chunks[c].length ? this.chunks[c] : this.chunks[c].subarray(0, n), this.starts[c]);
+    }
+    this.chunks = []; this.starts = []; this.cur = new Float32Array(0); this.at = 0; this.length = 0;
+    return out;
+  }
+}
+
+/** What a builder collects besides positions (leave out what the finished mesh would throw away). */
+export interface Keep { col?: boolean; wall?: boolean; pat?: boolean }
+
 export class Builder {
-  pos: number[] = [];
-  col: number[] = [];
-  wall: number[] = [];
-  pat: number[] = [];
+  pos = new Floats();
+  col = new Floats();
+  wall = new Floats();
+  pat = new Floats();
+  private kc: boolean; private kw: boolean; private kp: boolean;
+  constructor(keep: Keep = {}) { this.kc = keep.col !== false; this.kw = keep.wall !== false; this.kp = keep.pat !== false; }
 
   private push(p: V3, c: THREE.Color, w: number[], pt: number[]) {
-    this.pos.push(p[0], p[1], p[2]);
-    this.col.push(c.r, c.g, c.b);
-    this.wall.push(w[0], w[1], w[2], w[3]);
-    this.pat.push(pt[0], pt[1], pt[2], pt[3]);
+    this.pos.push3(p[0], p[1], p[2]);
+    if (this.kc) this.col.push3(c.r, c.g, c.b);
+    if (this.kw) this.wall.push4(w[0], w[1], w[2], w[3]);
+    if (this.kp) this.pat.push4(pt[0], pt[1], pt[2], pt[3]);
   }
 
   tri(a: V3, b: V3, c: V3, color: THREE.Color) {
@@ -82,16 +133,65 @@ export class Builder {
   get empty() { return this.pos.length === 0; }
   get triangles() { return this.pos.length / 9; }
 
-  build(): THREE.BufferGeometry {
+  /**
+   * The geometry; the builder is empty afterwards. Leave out what a material never reads: `wall` (aWall) and
+   * `pat` (aPat) only matter to the facade and paving shaders; `pat3` keeps aPat's first three values only.
+   * `normals: false` for a flat-shaded material, which works them out per pixel (every corner here is a
+   * triangle's own, so they are the triangle's facing either way). Colours are kept as 16-bit fractions.
+   */
+  build(keep: { wall?: boolean; pat?: boolean; pat3?: boolean; normals?: boolean } = {}): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
-    g.setAttribute("aWall", new THREE.Float32BufferAttribute(this.wall, 4));
-    g.setAttribute("aPat", new THREE.Float32BufferAttribute(this.pat, 4));
-    g.computeVertexNormals();
+    g.setAttribute("position", new THREE.BufferAttribute(this.pos.take(), 3));
+    if (this.kc) {
+      const c = this.col.take(), c16 = new Uint16Array(c.length);
+      for (let i = 0; i < c.length; i++) c16[i] = Math.round(Math.min(1, Math.max(0, c[i])) * 65535);
+      g.setAttribute("color", new THREE.BufferAttribute(c16, 3, true));
+    }
+    const wall = this.wall.take(), pat = this.pat.take();
+    if (keep.wall !== false && this.kw) g.setAttribute("aWall", new THREE.BufferAttribute(wall, 4));
+    if (!this.kp) { /* (none collected) */ } else if (keep.pat3) {
+      const p3 = new Float32Array((pat.length / 4) * 3);
+      for (let i = 0, j = 0; i < pat.length; i += 4, j += 3) { p3[j] = pat[i]; p3[j + 1] = pat[i + 1]; p3[j + 2] = pat[i + 2]; }
+      g.setAttribute("aPat", new THREE.BufferAttribute(p3, 3));
+    } else if (keep.pat !== false) g.setAttribute("aPat", new THREE.BufferAttribute(pat, 4));
+    if (keep.normals !== false) g.computeVertexNormals();
     g.computeBoundingSphere();
     return g;
   }
+}
+
+/** Positions only, for what Badem collides with (no colours, facade data or normals: nothing draws it). */
+export function solidGeometry(b: Builder): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(b.pos.take(), 3));
+  b.col.take(); b.wall.take(); b.pat.take();
+  g.computeBoundingSphere();
+  return g;
+}
+
+function dropArray(this: THREE.BufferAttribute) { (this as unknown as { array: null }).array = null; }
+
+/**
+ * Drawn-only meshes under `root` let go of their vertex data once it is on the GPU, and their canvas textures
+ * of their canvases: on a phone the browser counts both copies against one tab. Only for what nothing reads
+ * or changes again (not what Badem collides with or taps land on, nor instanced or animated meshes).
+ */
+export function releaseAfterUpload(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const g = m.geometry;
+    if (!g.boundingSphere) g.computeBoundingSphere(); // (culling needs it, and could not work it out later)
+    for (const a of Object.values(g.attributes)) (a as THREE.BufferAttribute).onUpload(dropArray);
+    g.index?.onUpload(dropArray);
+    for (const mat of ([] as THREE.Material[]).concat(m.material)) {
+      for (const v of Object.values(mat)) {
+        const t = v as THREE.Texture;
+        if (!t?.isTexture || !(t.image instanceof HTMLCanvasElement)) continue;
+        t.onUpdate = () => { const cv = t.image as HTMLCanvasElement; cv.width = cv.height = 0; t.onUpdate = null; };
+      }
+    }
+  });
 }
 
 export function rand(seed: number, k = 0): number {

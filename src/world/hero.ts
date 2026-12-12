@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import type { CityIndex, Terrain } from "./data";
 import type { RoadProfile } from "./ground";
-import { Builder, rand } from "./geom";
+import { Builder, rand, solidGeometry } from "./geom";
 import { CYL, OCT, place } from "./shapes";
 
 type Hero = NonNullable<CityIndex["heroes"]>[number];
@@ -243,7 +243,18 @@ export class Quads {
   }
 }
 
-export const tex = (cv: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+const TOUCH = matchMedia("(pointer: coarse)").matches;
+/** A texture from a canvas; on a phone, a big one at half the resolution (a quarter of the memory). */
+export const tex = (cv: HTMLCanvasElement) => {
+  if (TOUCH && cv.width * cv.height > 512 * 512) {
+    const half = document.createElement("canvas");
+    half.width = Math.ceil(cv.width / 2); half.height = Math.ceil(cv.height / 2);
+    half.getContext("2d")!.drawImage(cv, 0, 0, half.width, half.height);
+    cv.width = cv.height = 0;
+    cv = half;
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+};
 
 // ------------------------------------------------------------------------------------------ the street
 export class HeroStreets {
@@ -265,9 +276,9 @@ export class HeroStreets {
   }
 
   constructor(idx: CityIndex, private t: Terrain, private profiles: RoadProfile[]) {
-    const solid = new Builder();
+    const solid = new Builder({ col: false, wall: false, pat: false }) // (collision only: positions);
     for (const h of idx.heroes ?? []) this.build(h, idx, solid);
-    const g = solid.build();
+    const g = solidGeometry(solid);
     this.collision.setAttribute("position", g.getAttribute("position"));
   }
 
