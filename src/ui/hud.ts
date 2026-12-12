@@ -31,6 +31,9 @@ export class Hud {
   private sheet: { kind: SheetKind; el: HTMLElement } | null = null;
   private activePlace = -1;
   private hintTimer = 0;
+  /** How to move the map, taught once: in the hint's place until the first drag, or for a while after the city shows. */
+  private navHint = !localStorage.getItem("navSeen");
+  private navTimer = 0;
   private root: HTMLElement;
 
   constructor(private hd: HudHandlers, private quality: Quality) {
@@ -71,6 +74,7 @@ export class Hud {
     this.mode = m;
     document.body.dataset.mode = m;
     if (m === "playing" && !touch) this.showKeys(9000);
+    if (m === "explore" && this.navHint && !this.navTimer) this.navTimer = window.setTimeout(() => this.endNavHint(), 14000);
     if (m !== "playing") this.$("#keys").hidden = true;
     this.render();
   }
@@ -104,7 +108,7 @@ export class Hud {
     else if (this.mode === "explore") {
       // the places, and (Badem is dropped by tapping the map) a quiet line saying so beside them
       dock.innerHTML = `<button class="pill" id="d-places" type="button">${icon("map-pin")}<span>${t("places")}</span></button>
-        <div class="pill hint quiet">${icon("paw")}<span>${t("pick")}</span></div>`;
+        <div class="pill hint quiet" id="d-hint">${this.hintHtml()}</div>`;
       this.$("#d-places").addEventListener("click", () => this.toggleSheet("places"));
     } else {
       dock.innerHTML = touch ? "" : `<button class="pill" id="d-map" type="button">${icon("arrow-left")}<span>${t("backToMap")}</span></button>
@@ -115,6 +119,22 @@ export class Hud {
     this.renderKeys();
     if (this.sheet) this.fillSheet(this.sheet.kind, this.sheet.el);
     void L;
+  }
+
+  private hintHtml() {
+    return this.navHint ? `${icon(touch ? "hand-move" : "mouse")}<span>${t(touch ? "navTouch" : "navMouse")}</span>` : `${icon("paw")}<span>${t("pick")}</span>`;
+  }
+
+  /** The map has been moved (or the lesson has stood long enough): the hint goes back to where to start. */
+  endNavHint() {
+    if (!this.navHint) return;
+    this.navHint = false;
+    clearTimeout(this.navTimer);
+    localStorage.setItem("navSeen", "1");
+    const el = this.root.querySelector<HTMLElement>("#d-hint");
+    if (!el) return;
+    el.classList.add("fading");
+    setTimeout(() => { el.innerHTML = this.hintHtml(); el.classList.remove("fading"); }, 180);
   }
 
   /** The key legend shown when play starts, then folded away (toggle with the keyboard button). */

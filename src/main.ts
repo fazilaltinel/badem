@@ -236,7 +236,7 @@ function keepAboveGround() {
 }
 
 let fly: { from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3]; t: number; dur?: number } | null = null;
-controls.addEventListener("start", () => (fly = null)); // any drag, pinch or scroll takes over from a camera move
+controls.addEventListener("start", () => { fly = null; if (document.body.dataset.mode === "explore") hud.endNavHint(); }); // any drag, pinch or scroll takes over from a camera move
 
 function viewFor(h: HotspotData): [THREE.Vector3, THREE.Vector3] {
   const target = new THREE.Vector3(h.pos[0], terrain.height(h.pos[0], h.pos[1]) + 8, h.pos[1]);
@@ -259,6 +259,7 @@ addEventListener("keydown", (e) => {
   const tag = (e.target as HTMLElement).tagName;
   if (tag === "SELECT" || tag === "INPUT") return;
   keys.add(e.key.toLowerCase());
+  if (document.body.dataset.mode === "explore" && /^(w|a|s|d|arrow\w+)$/.test(e.key.toLowerCase())) hud.endNavHint();
   const n = parseInt(e.key);
   if (idx && !game?.active && !photo.active && n >= 1 && n <= Math.min(9, idx.hotspots.length)) goTo(n - 1);
 });

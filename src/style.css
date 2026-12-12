@@ -324,3 +324,11 @@ body.photomode #minimap { opacity: 0; pointer-events: none; }
 /* the tap hint while exploring: quiet, never in the way of the map */
 .pill.hint.quiet { pointer-events: none; font-size: 13px; padding: 0 14px; height: 36px; color: var(--ink-2); background: var(--paper-glass); box-shadow: none; }
 .pill.hint.quiet .i { width: 16px; height: 16px; color: var(--tile-red); }
+.pill.hint.quiet { transition: opacity var(--dur) var(--ease); }
+/* (a long line takes two on a narrow phone rather than running off it) */
+.pill.hint.quiet { height: auto; min-height: 36px; padding: 8px 14px; width: max-content; max-width: calc(100vw - 2 * var(--edge) - var(--safe-l) - var(--safe-r)); }
+.pill.hint.quiet span { white-space: normal; line-height: 1.35; }
+.pill.hint.quiet.fading { opacity: 0; }
+/* how to walk, once, on a phone: just above the stick */
+#touch .tip { position: absolute; left: calc(22px + var(--safe-l)); bottom: calc(26px + 128px + 14px + var(--safe-b)); max-width: calc(100vw - 44px); }
+#touch .tip[hidden] { display: none; }

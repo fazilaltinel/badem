@@ -58,12 +58,16 @@ import ic_scooter from "@tabler/icons/outline/scooter.svg?raw";
 import ic_motorbike from "@tabler/icons/outline/motorbike.svg?raw";
 import ic_wheel from "@tabler/icons/outline/steering-wheel.svg?raw";
 import ic_walk from "@tabler/icons/outline/walk.svg?raw";
+import ic_hand_move from "@tabler/icons/outline/hand-move.svg?raw";
+import ic_mouse from "@tabler/icons/outline/mouse.svg?raw";
 
 const ICONS = {
   "camera": ic_camera,
   "menu-2": ic_menu_2,
   "map-pin": ic_map_pin,
   "paw": ic_paw,
+  "hand-move": ic_hand_move,
+  "mouse": ic_mouse,
   "x": ic_x,
   "volume": ic_volume,
   "volume-off": ic_volume_off,

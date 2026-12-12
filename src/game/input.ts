@@ -32,6 +32,7 @@ export class Input {
     this.ui = document.createElement("div");
     this.ui.id = "touch";
     this.ui.innerHTML = `<div class="top"><button class="ib" data-a="exit" type="button">${icon("arrow-left")}</button></div>
+      <div class="pill hint quiet tip" hidden>${icon("walk")}<span></span></div>
       <div class="stick"><i></i></div><div class="btns">
       <button data-a="sit" type="button">${icon("armchair")}</button><button data-a="lie" type="button">${icon("zzz")}</button>
       <button data-a="meow" type="button">${icon("message-circle")}</button><button data-a="photo" type="button">${icon("camera")}</button>
@@ -46,7 +47,7 @@ export class Input {
       this.stick.set(v.x, -v.y);
       knob.style.transform = `translate(${v.x * 34}px, ${v.y * 34}px)`;
     };
-    pad.addEventListener("pointerdown", (e) => { id = e.pointerId; pad.setPointerCapture(id); set(e); e.stopPropagation(); });
+    pad.addEventListener("pointerdown", (e) => { id = e.pointerId; pad.setPointerCapture(id); set(e); e.stopPropagation(); this.endTip(); });
     pad.addEventListener("pointermove", (e) => { if (e.pointerId === id) set(e); });
     const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = null; this.stick.set(0, 0); knob.style.transform = ""; };
     pad.addEventListener("pointerup", end);
@@ -91,10 +92,26 @@ export class Input {
     const names: Record<string, string> = { jump: t("jump"), sit: t("sit"), lie: t("lie"), meow: t("meowBtn"), exit: t("exit"), photo: t("photo") };
     for (const b of this.ui.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-label", names[b.dataset.a!]);
     (this.ui.querySelector(".big span") as HTMLElement).textContent = t("jump");
+    (this.ui.querySelector(".tip span") as HTMLElement).textContent = t("walkTip");
+  }
+
+  /** How to walk, taught once on a phone: until the stick is first used, or for a while after she lands. */
+  private tipTimer = 0;
+  private endTip() {
+    const tip = this.ui.querySelector(".tip") as HTMLElement;
+    clearTimeout(this.tipTimer);
+    if (tip.hidden) return;
+    localStorage.setItem("walkSeen", "1");
+    tip.classList.add("fading");
+    setTimeout(() => { tip.hidden = true; tip.classList.remove("fading"); }, 180);
   }
 
   attach() {
     document.body.append(this.ui, this.ctxEl);
+    if (!localStorage.getItem("walkSeen") && matchMedia("(pointer: coarse)").matches) {
+      (this.ui.querySelector(".tip") as HTMLElement).hidden = false;
+      this.tipTimer = window.setTimeout(() => this.endTip(), 10000);
+    }
     addEventListener("keydown", this.onKey);
     addEventListener("keyup", this.onKey);
     addEventListener("blur", this.onBlur);
