@@ -16,6 +16,7 @@ interface Shot {
   spot: string | null;            // hotspot id when taken at a sight
   pos: [number, number, number];  // what was photographed (Badem, or the view's centre)
   cam: [number, number, number]; target: [number, number, number];
+  city?: { tr: string; en: string }; // (photos from before it was kept: the city on screen)
 }
 const DB = "badem-album", STORE = "photos";
 function openDb(): Promise<IDBDatabase> {
@@ -270,6 +271,7 @@ export class Photo {
       pos: subj.toArray() as [number, number, number],
       cam: this.d.camera.position.toArray() as [number, number, number],
       target: this.d.controls.target.toArray() as [number, number, number],
+      city: this.city(),
     };
     void this.print(photo, subj, this.title(subj, withCat), withCat, meta.time).then((card) =>
       card.toBlob(async (blob) => {
@@ -479,7 +481,9 @@ export class Photo {
       el.querySelector(".dl")!.addEventListener("click", () => { const a = document.createElement("a"); a.href = this.urls[this.at]; a.download = name; a.click(); });
       el.querySelector(".share")!.addEventListener("click", async () => {
         const file = new File([s.blob], name, { type: "image/jpeg" });
-        if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: "Badem" }).catch(() => undefined);
+        const c = s.city ?? this.city();
+        const text = tr ? `Badem'le ${locative(c.tr)} geziyorum. badem.city` : `Exploring ${c.en} with Badem. badem.city`;
+        if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: "Badem", text }).catch(() => undefined);
         else { const a = document.createElement("a"); a.href = this.urls[this.at]; a.download = name; a.click(); toast(tr ? "Bu tarayıcı paylaşamıyor, indirildi." : "This browser can't share; downloaded instead.", 2500); }
       });
       el.querySelector(".map")!.addEventListener("click", () => {
