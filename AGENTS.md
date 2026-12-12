@@ -10,6 +10,7 @@ This file is for anyone changing the code with an AI agent. Read it, and `docs/D
 - `npm run build:map -- <city>` rebuilds a city's data in `public/data/<city>/` from OpenStreetMap and
   Copernicus elevation data. Downloads are cached in `raw/`, which is not in the repo.
 - Stop the dev server while rebuilding city data: it reads the files being rewritten.
+- Every push to `main` deploys to badem.city (`.github/workflows/deploy.yml`), so `main` must always build.
 
 ## How it fits together
 
