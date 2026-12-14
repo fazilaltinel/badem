@@ -18,11 +18,18 @@ export class Path {
     return new Path(p.pts.map(([x, z], i) => new THREE.Vector3(x, p.ys[i] + lift, z)));
   }
 
-  private seg(s: number): number {
+  seg(s: number): number {
     const a = this.along;
     let lo = 0, hi = a.length - 1;
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (a[m] <= s) lo = m; else hi = m; }
     return lo;
+  }
+
+  /** Signed distances from the centreline to the two painted edges at s. */
+  laneEdges(road: RoadProfile, s: number, out: THREE.Vector2) {
+    const i = this.seg(s), f = (s - this.along[i]) / (this.along[i + 1] - this.along[i] || 1);
+    return out.set(THREE.MathUtils.lerp(road.plo[i], road.plo[i + 1], f),
+      THREE.MathUtils.lerp(road.phi[i], road.phi[i + 1], f));
   }
 
   /** Position at distance s (clamped) and the unit direction of travel toward increasing s. */

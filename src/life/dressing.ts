@@ -4,7 +4,8 @@
 import * as THREE from "three";
 import type { Tier } from "../engine/quality";
 import type { CityIndex } from "../world/data";
-import type { RoadProfile } from "../world/ground";
+import { laneCount, type RoadProfile } from "../world/ground";
+import type { Lanes } from "../world/lanes";
 import { bench } from "../world/bench";
 import { Builder } from "../world/geom";
 import { CYL, OCT, place } from "../world/shapes";
@@ -134,7 +135,7 @@ export class Dressing {
   private one = new THREE.Vector3(1, 1, 1);
   private up = new THREE.Vector3(0, 1, 0);
 
-  constructor(idx: CityIndex, profiles: RoadProfile[], material: THREE.Material, tier: Tier, ground?: (x: number, z: number) => number) {
+  constructor(idx: CityIndex, profiles: RoadProfile[], roads: Lanes, material: THREE.Material, tier: Tier, ground?: (x: number, z: number) => number) {
     const r = rnd(4242);
     const items: Record<Kind, number[]> = { lamp: [], bollard: [], bench: [], bin: [], shelter: [], kiosk: [], tea: [], car: [] };
     this.occupied = (x, z, rad) => (["bench", "bin", "shelter", "kiosk", "tea", "lamp"] as Kind[]).some((k) => {
@@ -157,7 +158,7 @@ export class Dressing {
       const x = line[i] / 10, z = line[i + 1] / 10;
       for (const dx of [-6, 0, 6]) for (const dz of [-6, 0, 6]) xing.add(ck(x + dx, z + dz));
     }
-    const P = new THREE.Vector3(), D = new THREE.Vector3();
+    const P = new THREE.Vector3(), D = new THREE.Vector3(), band = new THREE.Vector2();
     // a point beside the path at distance s, `off` metres to the side (+ right of travel); yaw faces the path
     // carriageways and tram tracks: nothing but parked cars may stand on them (a lamp placed at one
     // way's edge can land on the next way, as on the Galata Bridge where footway, road and tram overlap)
@@ -194,7 +195,8 @@ export class Dressing {
     };
     const put = (k: Kind, path: Path, s: number, off: number, along = false) => {
       path.sample(s, P, D);
-      const nx = -D.z, nz = D.x; // right-hand normal
+      const len = Math.hypot(D.x, D.z) || 1;
+      const nx = -D.z / len, nz = D.x / len; // right-hand normal
       const x = P.x + nx * off, z = P.z + nz * off;
       if (xing.has(ck(x, z))) return false;
       if ((k === "kiosk" || k === "tea") && quiet(x, z)) return false;
@@ -202,7 +204,15 @@ export class Dressing {
       // parked cars stand on their own street only, never across another one (a street that runs straight
       // over a junction would park cars in the middle of the crossing street); a hero street's keep the
       // mouths of the side streets clear
-      if (k === "car" && (onRoad(x, z, current?.park ? 3 : 0.4) || nearTram(x, z))) return false;
+      if (k === "car") {
+        if (onRoad(x, z, current?.park ? 3 : 0.4) || nearTram(x, z)) return false;
+        // A centre on the asphalt can still leave a bumper across the pavement on a bend.
+        for (const d of [-2.15, 2.15]) {
+          const ax = x + nz * d, az = z - nx * d;
+          if (xing.has(ck(ax, az)) || !roads.contains(ax + nx, az + nz, false) ||
+              !roads.contains(ax - nx, az - nz, false)) return false;
+        }
+      }
       const yaw = along ? Math.atan2(D.x, D.z) : Math.atan2(-nx * Math.sign(off), -nz * Math.sign(off));
       items[k].push(x, ground ? ground(x, z) : P.y, z, yaw);
       // (a parked car lies along the slope of the street: level, its ends would float or dig in on a hill)
@@ -244,21 +254,26 @@ export class Dressing {
         if (put("shelter", path, s, pr.hw + 1.3)) put("bin", path, s + 2.6, pr.hw + 0.5);
       }
       if ((main || street) && !main && L > 25) for (let s = 15 + r() * 40; s < L - 10; s += 70 + r() * 60) put("bin", path, s, (r() < 0.5 ? 1 : -1) * (pr.hw + 0.4));
-      // a hero street that parks along its right-hand kerb: a car in that lane every few metres
-      if (pr.park && pr.oneway) {
-        const lanes = Math.max(2, pr.lanes || 3), lw = (pr.hi - pr.lo) / lanes, off = pr.hi - lw / 2 - 0.15;
+      // Keep both ends inside the local lane band, including on narrowing streets.
+      const lanes = laneCount(pr);
+      if (pr.park && pr.oneway && lanes > 1) {
         for (let s = 12 + r() * 4; s < L - 12; s += 5.4 + r() * 0.9) {
           if (r() < 0.12) { s += 2 + r() * 5; continue; }
+          const { x, y } = path.laneEdges(pr, s, band);
+          const off = y - (y - x) / lanes / 2;
+          if ((y - x) / lanes < 2.4) continue;
           if (put("car", path, s, off, true)) carCol.push(r() < 0.06 ? 0 : PARKED[Math.floor(r() * PARKED.length)]);
         }
       }
-      // parked cars: on one-way streets along the left kerb, on wide two-way streets on both sides
-      // (one-way streets: along the left kerb, half up on the pavement as Istanbul drivers do)
-      if (street && (pr.oneway ? pr.hw >= 2.2 : pr.hw >= 5.4)) {
+      // Outside a designated bay, leave room for every moving lane.
+      if (street && !pr.park && (pr.oneway ? lanes === 1 && pr.hw >= 2.2 : pr.hw >= 5.4)) {
         const sides = pr.oneway ? [-1] : [-1, 1];
         for (const side of sides) for (let s = 9 + r() * 4; s < L - 9; s += 5.9 + r() * 1.1) {
           if (r() < 0.3) { s += 3 + r() * 8; continue; } // gaps: doorways, a missing car
-          if (put("car", path, s, side * (pr.oneway ? pr.hw - 0.6 : pr.hw - 0.95), true)) {
+          const { x, y } = path.laneEdges(pr, s, band);
+          if (y - x < (pr.oneway ? 4.4 : 6.4 * lanes)) continue;
+          const off = side < 0 ? x + 1.1 : y - 1.1;
+          if (put("car", path, s, off, true)) {
             const yaw = items.car.length - 1;
             if (side < 0 && r() < 0.5) { items.car[yaw] += Math.PI; carPitch[carPitch.length - 1] *= -1; } // parked either way round
             carCol.push(r() < 0.08 ? 0 : PARKED[Math.floor(r() * PARKED.length)]); // the odd taxi; mostly private cars

@@ -242,7 +242,8 @@ export class Cars {
     }
     return out.sort((a, b) => a.d - b.d).slice(0, n);
   }
-  private edges: { path: Path; hw: number; a: string; b: string; c: number; oneway: boolean; lanes: number; lo: number; hi: number; park: boolean; hero: boolean }[] = [];
+  private band = new THREE.Vector2();
+  private edges: { path: Path; road: RoadProfile; a: string; b: string; c: number; oneway: boolean; lanes: number; park: boolean; hero: boolean }[] = [];
   private nodes = new Map<string, number[]>();
   private shadows: THREE.InstancedMesh;
   private bodies: THREE.InstancedMesh[];
@@ -253,14 +254,14 @@ export class Cars {
   private one = new THREE.Vector3(1, 1, 1);
   private eul = new THREE.Euler();
 
-  constructor(profiles: RoadProfile[], k: number, centres: [number, number][] = []) {
+  constructor(profiles: RoadProfile[], k: number, centres: [number, number][] = [], private terrain?: (x: number, z: number) => number) {
     const key = (x: number, z: number) => `${Math.round(x / 2)},${Math.round(z / 2)}`;
     for (const p of profiles) {
       if ((p.c !== ROAD.main && p.c !== ROAD.street) || p.total < 8) continue;
       const a = key(...p.pts[0]), b = key(...p.pts[p.pts.length - 1]);
       // lanes: from OSM, else as many 3.2 m lanes as fit (at least one each way on two-way streets)
-      const lanes = laneCount(p), lo = p.lo, hi = p.hi;
-      const i = this.edges.push({ path: Path.fromProfile(p), hw: p.hw, a, b, c: p.c, oneway: p.oneway, lanes, lo, hi, park: !!p.park && p.oneway && lanes > 1, hero: !!p.hero }) - 1;
+      const lanes = laneCount(p);
+      const i = this.edges.push({ path: Path.fromProfile(p), road: p, a, b, c: p.c, oneway: p.oneway, lanes, park: !!p.park && p.oneway && lanes > 1, hero: !!p.hero }) - 1;
       for (const k of [a, b]) { const l = this.nodes.get(k); if (l) l.push(i); else this.nodes.set(k, [i]); }
     }
     // as many cars as the city's roads carry: about 7 per km of main road and 2 per km of street (× k)
@@ -343,21 +344,23 @@ export class Cars {
       if (c.dir < 0) this.d.negate();
       // in a lane of the free part of the road (a footway or tram track mapped alongside can cover its
       // edge): one-way streets use all their lanes, two-way ones the right-hand half
-      const lo = c.dir > 0 ? ee.lo : -ee.hi, hi = c.dir > 0 ? ee.hi : -ee.lo; // relative to travel
-      // the painted lanes (laid across the free width, as ground.ts paints them), on this side of the centre line
-      const lw = (ee.hi - ee.lo) / ee.lanes, mid = ee.lo + lw * Math.round(ee.lanes / 2);
-      const centres: number[] = [];
-      for (let j = 0; j < ee.lanes; j++) {
-        if (ee.park && j === ee.lanes - 1) continue; // (the right-hand lane is parked in)
-        const o = ee.lo + lw * (j + 0.5); // across the street, + to the right of +s
-        if (ee.oneway || (c.dir > 0 ? o > mid : o < mid)) centres.push(c.dir > 0 ? o : -o); // as seen travelling
-      }
-      let off: number;
-      if (ee.oneway && ee.lanes === 1 && ee.c === ROAD.street) off = Math.min(0.35, hi - 1.0); // clear of the parked cars
-      else if (centres.length) off = centres[c.lane % centres.length];
-      else off = ee.oneway ? (lo + hi) / 2 : Math.max(hi, 1) / 2;
-      off = THREE.MathUtils.clamp(off, Math.min(lo + 1.05, 0), Math.max(hi - 1.05, 0));
-      this.p.x += -this.d.z * off; this.p.z += this.d.x * off;
+      const { road, path, lanes } = ee;
+      const { x: left, y: right } = path.laneEdges(road, c.s, this.band);
+      const mid = Math.round(lanes / 2);
+      const first = ee.oneway || c.dir < 0 ? 0 : mid;
+      const end = ee.oneway ? lanes - Number(ee.park) : c.dir > 0 ? lanes : mid;
+      const lane = first + c.lane % Math.max(1, end - first);
+      const room = c.bus ? 1.35 : 1.05;
+      let off = lanes === 1 ? (left + right) / 2 : left + (right - left) * (lane + 0.5) / lanes;
+      // Leave a car's width at the left kerb on streets with parallel parking.
+      if (ee.oneway && lanes === 1 && ee.c === ROAD.street && road.hw >= 2.2)
+        off += THREE.MathUtils.clamp((right - left - 2.2) / 2, 0, 1);
+      off = right - left < 2 * room ? (left + right) / 2 : THREE.MathUtils.clamp(off, left + room, right - room);
+      const x = this.p.x, z = this.p.z;
+      const lateral = off * c.dir / (Math.hypot(this.d.x, this.d.z) || 1);
+      this.p.x -= this.d.z * lateral; this.p.z += this.d.x * lateral;
+      // Follow the cross-slope at the lane, leaving elevated bridge decks level.
+      if (this.terrain && !road.bridge) this.p.y += this.terrain(this.p.x, this.p.z) - this.terrain(x, z);
       this.eul.set(-Math.asin(THREE.MathUtils.clamp(this.d.y, -1, 1)), Math.atan2(this.d.x, this.d.z), 0, "YXZ");
       this.qt.setFromEuler(this.eul);
       this.m.compose(this.p, this.qt, this.one);

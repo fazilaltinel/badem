@@ -10,7 +10,7 @@ import { CYL, OCT, place } from "./shapes";
 import { pointIn } from "./footprint";
 import { drawFlag, drawPlate } from "./hero";
 import { Quads, tex } from "./atlas";
-import { Storefronts } from "./storefront";
+import { displayBase, Storefronts } from "./storefront";
 import { akmBuilding, almanCesmesi, atmPavilion, bigFlagpole, boothWithBed, cicekPasaji, maksem, cisternEntrance, galatasarayGate, ibrahimPasaPalace, republicMonument, stAntoine, taksimMosque, tramStop, tunaliHilmiStatue, tunelLattice, waterTower } from "./monuments";
 import { carGeometry } from "../life/vehicles";
 import { bench } from "./bench";
@@ -243,7 +243,7 @@ export class Parks {
           if (uw < 2.4) continue;
           const seed = Math.floor(Math.abs(mx * 7 + mz * 13)) + k * 31;
           const cx = ax + dx * uw * (k + 0.5), cz = az + dz * uw * (k + 0.5);
-          const floor = t.height(cx, cz) - 0.16;
+          const floor = displayBase(t.height, cx, cz, dx, dz, uw);
           const head = Math.min(top, floor + 4.04), y0 = head - 0.55;
           const trim = shops.add(col, set, seed, cx, cz, dx, dz, uw, floor, head);
           const P = (e: number, o: number, y: number): [number, number, number] => [cx + dx * e + nx * o, y, cz + dz * e + nz * o];

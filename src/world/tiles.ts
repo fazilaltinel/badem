@@ -2,7 +2,8 @@
 // per-frame time budget (nearest first) and freeing detail that is not needed.
 import * as THREE from "three";
 import type { Tier } from "../engine/quality";
-import { buildTile, type Level } from "./buildings";
+import { KIND, STYLE } from "./styles";
+import { buildTile, hallPlan, type Level } from "./buildings";
 import { loadTile, parseTile, type BuildingRec, type CityIndex, type Terrain } from "./data";
 import type { Streets } from "./streets";
 import type { TileWorkerMsg, TileWorkerResult } from "./tileWorker";
@@ -131,7 +132,17 @@ export class TileManager {
     for (const t of this.tiles) {
       if (!t.recs || Math.abs(t.cx - x) > T || Math.abs(t.cz - z) > T) continue;
       for (const r of t.recs) {
-        if (r.style === 6 || y <= r.base - 0.5 || y >= r.top - 0.6 || r.top - r.base <= 2) continue; // (canopies are open)
+        // The mapped envelope includes the open colonnade. Use the same level
+        // terrace as the mesh so Badem can stand between the pillars.
+        if (r.kind === KIND.anitkabir) {
+          if (r.style === STYLE.part || !pointIn(x, z, r.rings[0])) continue;
+          const h = hallPlan(r, this.streets);
+          const u = Math.abs((x - h.cx) * h.dx + (z - h.cz) * h.dz);
+          const v = Math.abs((z - h.cz) * h.dx - (x - h.cx) * h.dz);
+          if (y < h.floor - 0.05 || (y < h.roof && u < h.L - 7 && v < h.W - 7)) return true;
+          continue;
+        }
+        if (r.style === STYLE.canopy || y <= r.base - 0.5 || y >= r.top - 0.6 || r.top - r.base <= 2) continue; // (canopies are open)
         if (!pointIn(x, z, r.rings[0] as P2[])) continue;
         if (r.rings.slice(1).some((h) => pointIn(x, z, h as P2[]))) continue; // a courtyard
         return true;
@@ -146,7 +157,11 @@ export class TileManager {
     const T = this.idx.tile;
     for (const t of this.tiles) {
       if (!t.recs || Math.abs(t.cx - x) > T || Math.abs(t.cz - z) > T) continue;
-      for (const r of t.recs) if (r.top > top && pointIn(x, z, r.rings[0] as P2[])) top = r.top;
+      for (const r of t.recs) {
+        if (r.kind === KIND.anitkabir && r.style !== STYLE.part && pointIn(x, z, r.rings[0])) {
+          top = Math.max(top, hallPlan(r, this.streets).roof + 5.05);
+        } else if (r.top > top && pointIn(x, z, r.rings[0])) top = r.top;
+      }
     }
     return top;
   }

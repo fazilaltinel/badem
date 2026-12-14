@@ -7,6 +7,7 @@ import { Builder } from "../world/geom";
 import { CYL, place } from "../world/shapes";
 import type { Tier } from "../engine/quality";
 import { Figures, STRIDE } from "./figures";
+import type { Walk, WalkSpace } from "./walks";
 import { Path, rnd } from "./path";
 
 const C = (h: string) => new THREE.Color(h);
@@ -14,7 +15,7 @@ const C = (h: string) => new THREE.Color(h);
 const NEAR = 70;
 const ROAD = { main: 0, street: 1, ped: 3, steps: 4 };
 interface Pet { x: number; z: number; yaw: number; cx: number; cy: number; cz: number; cyaw: number; ph: number; t: number; wait: number; bend: number; stroke: number; side0: number }
-interface Walker { fishing?: boolean; x?: number; z?: number; hx?: number; hz?: number; dodge?: number; stuck?: number; kerb?: number; noticed?: boolean; pet?: Pet; sideBack?: number; path: Path; s: number; s0: number; s1: number; dir: 1 | -1; speed: number; side: number; pause: number; phase: number; still: boolean; yaw: number; looking: number }
+interface Walker { bridge?: boolean; home?: number; fishing?: boolean; x?: number; z?: number; hx?: number; hz?: number; dodge?: number; stuck?: number; kerb?: number; noticed?: boolean; pet?: Pet; sideBack?: number; path: Path; s: number; s0: number; s1: number; dir: 1 | -1; speed: number; side: number; pause: number; phase: number; still: boolean; yaw: number; looking: number }
 
 const HAND = new THREE.Vector3(0.22, 0, 0.56);
 
@@ -38,49 +39,36 @@ export class People {
   catPose: "sit" | "lie" | "stand" = "sit";
   private petting: Walker[] = [];
 
-  constructor(profiles: RoadProfile[], hotspots: HotspotData[], piers: number[], material: THREE.Material, count: number, tier: Tier, occupied: (x: number, z: number, r: number) => boolean = () => false, private ground?: (x: number, z: number) => number) {
+  constructor(profiles: RoadProfile[], hotspots: HotspotData[], piers: number[], material: THREE.Material, count: number, tier: Tier, private space: WalkSpace, occupied: (x: number, z: number, r: number) => boolean = () => false, private ground?: (x: number, z: number) => number) {
     const r = rnd(1001);
-    // (a hero street is mapped with its pavements on the road itself: its walkers keep to those)
-    // (not the zebra crossings: footways that run across a carriageway, where walkers would pace up and down the road)
-    const segGrid = new Map<string, [number, number, number, number, number][]>();
-    for (const q of profiles) {
-      if (q.c !== ROAD.main && q.c !== ROAD.street) continue;
-      for (let i = 1; i < q.pts.length; i++) {
-        const [ax, az] = q.pts[i - 1], [bx, bz] = q.pts[i], k = `${Math.floor((ax + bx) / 60)},${Math.floor((az + bz) / 60)}`;
-        const l = segGrid.get(k), seg: [number, number, number, number, number] = [ax, az, bx, bz, q.hw];
-        if (l) l.push(seg); else segGrid.set(k, [seg]);
-      }
-    }
-    const onCarriageway = (x: number, z: number) => {
-      const cx = Math.floor(x / 30), cz = Math.floor(z / 30);
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [ax, az, bx, bz, hw] of segGrid.get(`${cx + i},${cz + j}`) ?? []) {
-        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-        if (Math.hypot(ax + dx * u - x, az + dz * u - z) < hw - 0.3) return true;
-      }
-      return false;
-    };
-    const crossing = (p: RoadProfile) => p.c === ROAD.ped && p.total < 40 && onCarriageway(...p.pts[Math.floor(p.pts.length / 2)]);
-    const usable = profiles.filter((p) => (p.c === ROAD.ped || p.c === ROAD.steps || p.c === ROAD.street || p.hero) && p.total > 12 && !crossing(p));
-    const paths = usable.map((p) => Path.fromProfile(p));
+    const runs = space.takeRoutes();
+    const usable = profiles.filter(p => p.c === ROAD.ped && p.total > 12);
+    const paths = usable.map(p => Path.fromProfile(p));
     // busier near the sights and the piers
     const busy: [number, number][] = hotspots.slice(1).map((h) => h.pos);
     for (let i = 0; i < piers.length; i += 2) busy.push([piers[i] / 10, piers[i + 1] / 10]);
-    const weight = usable.map((p) => {
-      const [x, z] = p.pts[Math.floor(p.pts.length / 2)];
-      const near = Math.min(...busy.map(([bx, bz]) => Math.hypot(bx - x, bz - z)));
-      if (p.hero) return p.total * 16; // (one of the busiest streets in town)
-      return p.total * (p.c === ROAD.ped ? 2.5 : 1) * (1 + 14 * Math.exp(-near / 230)); // (crowds gather at the sights and piers)
+    const weight = runs.map(({ prof, path, start, length, side }) => {
+      path.sample(start + length / 2, this.p);
+      const near = Math.min(...busy.map(([bx, bz]) => Math.hypot(bx - this.p.x, bz - this.p.z)));
+      if (prof.hero) return length * 8;
+      return length * (side ? 0.5 : prof.c === ROAD.ped ? 2.5 : 1) * (1 + 14 * Math.exp(-near / 230));
     });
-    const total = weight.reduce((a, b) => a + b, 0);
-    const pick = () => { let x = r() * total; for (let i = 0; i < weight.length; i++) if ((x -= weight[i]) <= 0) return i; return 0; };
-    for (let i = 0; i < count; i++) {
-      const k = pick(), path = paths[k], prof = usable[k];
-      const span = Math.min(path.length, 40 + r() * 120);
-      const s0 = r() * (path.length - span);
-      const side = prof.hero ? (r() < 0.5 ? -1 : 1) * (prof.hw + 0.9 + r() * 1.3) : prof.c === ROAD.street ? (r() < 0.5 ? -1 : 1) * Math.max(0.4, prof.hw - 0.7) : (r() - 0.5) * prof.hw * 1.4;
-      this.walkers.push({ path, s0, s1: s0 + span, s: s0 + r() * span, dir: r() < 0.5 ? 1 : -1, speed: 1.0 + r() * 0.5, side, pause: 0, phase: r() * 10, still: false, yaw: 0, looking: 0, ...(prof.hero ? { kerb: prof.hw + 0.45 } : {}) });
+    let total = 0;
+    const sums = weight.map(w => total += w);
+    const pick = () => {
+      const x = r() * total;
+      let lo = 0, hi = sums.length - 1;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (sums[m] <= x) lo = m + 1; else hi = m; }
+      return runs[lo];
+    };
+    for (let i = 0; i < count && runs.length; i++) {
+      const { path, prof, start, length, side: home } = pick();
+      const span = Math.min(length, 40 + r() * 120);
+      const s0 = start + r() * (length - span);
+      const side = home + (r() - 0.5) * (prof.hero ? 1.2 : home ? 0.6 : prof.hw * 1.4);
+      this.walkers.push({ path, home, bridge: prof.bridge, s0, s1: s0 + span, s: s0 + r() * span, dir: r() < 0.5 ? 1 : -1, speed: 1.0 + r() * 0.5, side, pause: 0, phase: r() * 10, still: false, yaw: 0, looking: 0, ...(home ? { kerb: prof.hw + 0.4 } : {}) });
     }
-    this.addGroups(usable, paths, weight, total, Math.round(count / 11), r);
+    if (runs.length) this.addGroups(pick, Math.round(count / 11), r);
     this.addFishermen(usable, profiles, hotspots, r);
     // simit carts at the sights (not the solemn ones, and never within their grounds) and the piers
     const calm = hotspots.filter((h) => h.calm);
@@ -121,6 +109,7 @@ export class People {
       const c = Math.cos(yaw), sn = Math.sin(yaw);
       // stand where the hand reaches her: the hand is HAND ahead-and-right of the feet
       const x = cx - (HAND.x * c + HAND.z * sn), z = cz - (-HAND.x * sn + HAND.z * c);
+      if (!this.space.clear(x, cy, z, w.bridge) || !this.space.clear((x + w.x!) / 2, cy, (z + w.z!) / 2, w.bridge)) continue;
       if (this.petting.some((o) => Math.hypot(o.pet!.x - x, o.pet!.z - z) < 0.7)) continue;
       if (w.dodge) { w.side += w.dodge; w.dodge = 0; } // (where it was stepping aside is where it starts from)
       w.pet = { x, z, yaw, cx, cy, cz, cyaw: catYaw, ph: 0, t: 3.5 + Math.random() * 2.5, wait: 0, bend: 0, stroke: 0, side0: w.side };
@@ -144,7 +133,7 @@ export class People {
       const ex = p.x - x, ez = p.z - z, d = Math.hypot(ex, ez), st = Math.min(d, 1.25 * dt);
       if (d > 0.06 && (p.wait += dt) < 7) {
         const mx = (ex / d) * st, mz = (ez / d) * st;
-        w.s = THREE.MathUtils.clamp(w.s + mx * this.d.x + mz * this.d.z, 0, w.path.length);
+        w.s = THREE.MathUtils.clamp(w.s + mx * this.d.x + mz * this.d.z, w.s0, w.s1);
         w.side += mx * nx + mz * nz;
         x += mx; z += mz; walking = true;
         w.phase += dt * 1.25 * STRIDE;
@@ -176,25 +165,24 @@ export class People {
   }
 
   /** Little groups standing and chatting (2–4 people facing each other), mostly on footways and squares. */
-  private addGroups(usable: RoadProfile[], paths: Path[], weight: number[], total: number, n: number, r: () => number) {
-    const pick = () => { let x = r() * total; for (let i = 0; i < weight.length; i++) if ((x -= weight[i]) <= 0) return i; return 0; };
+  private addGroups(pick: () => Walk, n: number, r: () => number) {
     for (let g = 0; g < n; g++) {
-      const k = pick(), path = paths[k], prof = usable[k];
-      if (path.length < 6) continue;
-      const sc = 2 + r() * (path.length - 4);
-      const sideC = prof.hero ? (r() < 0.5 ? -1 : 1) * (prof.hw + 1.4) : prof.c === ROAD.street ? (r() < 0.5 ? -1 : 1) * Math.max(0.5, prof.hw - 0.6) : (r() - 0.5) * prof.hw;
-      path.sample(sc, this.p, this.d);
-      const base = Math.atan2(this.d.x, this.d.z);
+      const { path, prof, start, length, side } = pick();
+      const sc = start + 2 + r() * (length - 4);
+      const sideC = side ? Math.sign(side) * (prof.hw + 1.4) : (r() - 0.5) * prof.hw;
+      const group: Walker[] = [];
       const m = 2 + Math.floor(r() * 3), rad = 0.45 + m * 0.08, a0 = r() * Math.PI * 2;
       for (let j = 0; j < m; j++) {
         const a = a0 + (j / m) * Math.PI * 2 + (r() - 0.5) * 0.4;
         const ca = Math.cos(a) * rad, sa = Math.sin(a) * rad;
-        // facing the middle of the group: the direction back toward the centre, in world terms
-        const wx = -(this.d.x * ca + -this.d.z * sa), wz = -(this.d.z * ca + this.d.x * sa);
-        const yaw = Math.atan2(wx, wz) - base;
+        const yaw = Math.atan2(sa, -ca); // face the middle of the group
         const s = sc + ca;
-        this.walkers.push({ path, s0: s, s1: s, s, dir: 1, speed: 0, side: sideC + sa, pause: 0, phase: r() * 10, still: true, yaw, looking: 0, ...(prof.hero ? { kerb: prof.hw + 0.45 } : {}) });
+        path.sample(s, this.p, this.d);
+        const off = sideC + sa;
+        if (!this.space.clear(this.p.x - this.d.z * off, this.p.y, this.p.z + this.d.x * off, prof.bridge)) break;
+        group.push({ path, bridge: prof.bridge, s0: s, s1: s, s, dir: 1, speed: 0, side: off, pause: 0, phase: r() * 10, still: true, yaw, looking: 0 });
       }
+      if (group.length === m) this.walkers.push(...group);
     }
   }
 
@@ -278,6 +266,9 @@ export class People {
         path.sample(s, this.p, this.d);
         for (const side of hw > 2.2 ? [hw - 1.1, -(hw - 1.1), 0] : [0]) {
           const x = this.p.x - this.d.z * side, z = this.p.z + this.d.x * side;
+          const seller = side > 0 ? -0.8 : 0.8;
+          if (!this.space.clear(x, this.p.y, z, usable[c.k].bridge, true) ||
+              !this.space.clear(x - this.d.z * seller, this.p.y, z + this.d.x * seller, usable[c.k].bridge, true)) continue;
           if (!onRoad(x, z) && !occupied(x, z, 1.2) && !this.carts.some((q) => Math.hypot(q.x - x, q.z - z) < 30)) { spot = { path, s, side }; break; }
         }
         if (spot) break;
@@ -464,6 +455,13 @@ export class People {
           if (w.kerb && Math.sign(w.side) * off < w.kerb) { const fix = Math.sign(w.side) * w.kerb - off; w.dodge += fix; off += fix; }
           px = this.p.x - this.d.z * off; pz = this.p.z + this.d.x * off;
         }
+      }
+      // A dodge or a wide stride can leave the safe run beside a bend.
+      if (w.home !== undefined && !far && !this.space.clear(px, this.p.y, pz, w.bridge)) {
+        px = this.p.x - this.d.z * w.home;
+        pz = this.p.z + this.d.x * w.home;
+        w.dodge = 0;
+        if (this.ground) this.p.y = this.ground(px, pz);
       }
       w.x = px; w.z = pz; w.hx = this.d.x * w.dir; w.hz = this.d.z * w.dir;
       // a box it could not step round: it nudges it out of the way with a foot

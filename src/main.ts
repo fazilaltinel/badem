@@ -10,6 +10,7 @@ import { makePonds, makePortals, makeQuays, makeRoads, makeTerrainMesh, surfaceH
 import { Trees } from "./world/trees";
 import { Swans } from "./life/animals";
 import { Game } from "./game/game";
+import { WalkSpace } from "./life/walks";
 import { Life } from "./life/life";
 import { Dressing } from "./life/dressing";
 import { OuterCity } from "./world/outer";
@@ -124,10 +125,13 @@ let play: Play | undefined;
 const later: (() => void)[] = [];
 let revealAt: THREE.Vector3 | null = null;
 let laterFrom = Infinity;
+let walksReady = false;
+let prepareWalks: Promise<void>;
 let streetCells: StreetCells | null = null;
 const REVEAL_R = 600; // m around the glide's end that stand before the city shows (the rest rises in during the glide)
 /** Makes what is left of the street-level pieces, a frame each (before Badem is dropped in). */
 async function finishDetails() {
+  await prepareWalks;
   land ??= await landP; // (ferries dock clear of the piers with it)
   while (later.length) { later.shift()!(); await new Promise((r) => requestAnimationFrame(r)); }
 }
@@ -307,7 +311,8 @@ async function main() {
   // (built in workers: more on a computer; on a phone, whose memory is tight, one, and only until the whole
   // city stands)
   const workers = isTouch ? 1 : Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 2) - 2));
-  tiles = new TileManager(idx, new Streets(idx, (x, z) => terrain.height(x, z)), facade, quality.tier, terrain, workers);
+  const streets = new Streets(idx, terrain.height);
+  tiles = new TileManager(idx, streets, facade, quality.tier, terrain, workers);
   scene.add(tiles.group);
   const tm = tiles;
   const glideTo = idx.hotspots.find((h) => h.id === "overview") ?? idx.hotspots[0];
@@ -319,6 +324,13 @@ async function main() {
   terrainMesh = await makeTerrainMesh(idx, terrain, light);
   const quays = makeQuays(idx, terrain), roads = makeRoads(idx, terrain, light);
   streetCells = roads.cells;
+  const walks = new WalkSpace(roads.lanes);
+  prepareWalks = tileFiles.then(async () => {
+    const recs = tm.allRecs();
+    walks.reserveLandmarks(idx, recs, streets);
+    await walks.prepare(recs, roads.profiles, () => entering || document.body.dataset.mode === "loading" ? 12 : 3);
+    walksReady = true;
+  });
   trees = new Trees(idx, terrain);
   scene.add(terrainMesh, quays, roads.mesh, trees.group);
   // what props and people stand on: the street and square surfaces where there are any, else the ground
@@ -372,7 +384,7 @@ async function main() {
     statics,
   });
   const g = game;
-  const landmarks = placeLandmarks(idx, terrain, (geo) => g.addStatic(geo));
+  const landmarks = placeLandmarks(idx, terrain, facade, (geo) => g.addStatic(geo));
   landmarksInside = landmarks.inside;
   scene.add(landmarks.group);
   g.input.onPhoto = () => photo.toggle();
@@ -398,9 +410,9 @@ async function main() {
       const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles, light) : null;
       if (parks) { releaseAfterUpload(parks.group); scene.add(parks.group); parkGroup = parks; g.addStatic(parks.collision); }
     },
-    () => { dressing = new Dressing(idx, roads.profiles, facade, quality.tier, ground.height); scene.add(dressing.group); g.addStatic(dressing.collision); },
+    () => { dressing = new Dressing(idx, roads.profiles, roads.lanes, facade, quality.tier, ground.height); scene.add(dressing.group); g.addStatic(dressing.collision); },
     () => {
-      life = new Life(idx, roads.profiles, facade, quality.tier, `${import.meta.env.BASE_URL}models/badem.glb`, (x, z) => {
+      life = new Life(idx, roads.profiles, facade, quality.tier, `${import.meta.env.BASE_URL}models/badem.glb`, walks, terrain.height, (x, z) => {
         const inBox = x >= idx.box.x0 && x <= idx.box.x1 && z >= idx.box.z0 && z <= idx.box.z1;
         return inBox ? !!land?.(x, z) : !!outer?.isLand(x, z);
       }, dressing!.occupied, ground.height);
@@ -499,7 +511,7 @@ renderer.setAnimationLoop(() => {
       // the streets where the camera looks (or Badem walks), then the rest
       if (streetCells && !streetCells.done) streetCells.update(game?.active ? game.position : controls.target, filling || later.length ? 3 : 6);
       // then the street-level pieces, one a frame
-      if (later.length && land && performance.now() > laterFrom) later.shift()!();
+      if (later.length && land && walksReady && performance.now() > laterFrom) later.shift()!();
       // (the frame rate says nothing about the device while the city is still being made)
       if (!filling && !later.length && (streetCells?.done ?? true)) quality.sample();
     }

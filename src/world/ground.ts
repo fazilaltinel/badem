@@ -1,5 +1,6 @@
 // Terrain (draped ground texture, water cut out by alpha), sea, quay walls, streets and trees.
 import * as THREE from "three";
+import { Lanes } from "./lanes";
 import type { GroundLight } from "../engine/groundLight";
 import { dataUrl, type CityIndex, type Terrain } from "./data";
 import { Builder, rand, releaseAfterUpload, solidGeometry } from "./geom";
@@ -102,6 +103,7 @@ export interface RoadProfile {
   hero?: boolean;         // a hero street (busy: more people on its pavements, more traffic)
   lo: number;             // the free part of the street across (+ right of travel along the way):
   hi: number;             //   a footway or tram track mapped alongside may cover an edge
+  lift?: Float32Array;     // footpaths dip under carriageways at unmarked crossings
   cover?: number[];       // a tram track: the lift of the street surface it is laid in, per point (-1: none, its own bed)
   plo: number[];          // the band the lane lines are laid in, per point (tapered, blended at joins)
   phi: number[];
@@ -213,8 +215,10 @@ function zebras(b: Builder, idx: CityIndex, t: Terrain) {
       const ux = (bx - ax) / L, uz = (bz - az) / L, vx = -uz, vz = ux;
       for (let d = 0.3; d < L - 0.3; d += 0.9) {
         const cx = ax + ux * (d + 0.25), cz = az + uz * (d + 0.25);
-        const y = t.height(cx, cz) + ROAD_LIFT[0] + 0.035;
-        const P = (su: number, sv: number): THREE.Vector3Tuple => [cx + ux * su * 0.25 + vx * sv * 1.5, y, cz + uz * su * 0.25 + vz * sv * 1.5];
+        const P = (su: number, sv: number): THREE.Vector3Tuple => {
+          const x = cx + ux * su * 0.25 + vx * sv * 1.5, z = cz + uz * su * 0.25 + vz * sv * 1.5;
+          return [x, t.height(x, z) + ROAD_LIFT[0] + 0.035, z];
+        };
         b.quad(P(-1, -1), P(1, -1), P(1, 1), P(-1, 1), PAINT);
       }
     }
@@ -239,14 +243,16 @@ export interface StreetCells {
  * markings, rails and kerbs, is laid cell by cell (CELL metres square) as the camera nears, nearest first,
  * a few milliseconds a frame; the first cells come before the city shows.
  */
-export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mesh: THREE.Group; profiles: RoadProfile[]; solids: () => RoadSolids; cells: StreetCells } {
+export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mesh: THREE.Group; profiles: RoadProfile[]; lanes: Lanes; solids: () => RoadSolids; cells: StreetCells } {
   DRAPE = t;
   const profiles = idx.roads.map((r) => roadProfile(r, t));
   taperJoins(profiles);
-  tramsOnTop(profiles, t);
   freeWidths(profiles);
   clearOverlaps(profiles);
   blendLaneBands(profiles);
+  const lanes = new Lanes(profiles);
+  meetRoads(profiles, lanes, t);
+  tramsOnTop(profiles, t);
   // each point's sideways direction along its street
   const sidesOf = (pts: [number, number][]) => pts.map((p, i) => {
     const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)];
@@ -282,7 +288,8 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mes
     const P = (fa: number, fc: number, dy = 0): THREE.Vector3Tuple => {
       const nx = nax + (nbx - nax) * fa, nz = naz + (nbz - naz) * fa, h = (ha + (hb - ha) * fa) * (fc * 2 - 1);
       const x = ax + (bx - ax) * fa + nx * h, z = az + (bz - az) * fa + nz * h;
-      return [x, (r.b ? ya + (yb - ya) * fa : t.height(x, z) + lift) + dy, z];
+      const h0 = prof.lift ? liftAt(prof, i, fa) : lift;
+      return [x, (r.b ? ya + (yb - ya) * fa : t.height(x, z) + h0) + dy, z];
     };
     if (!inStreet) {
       // Distance along the centreline keeps the joints continuous around bends.
@@ -411,7 +418,7 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mes
     for (let ri = 0; ri < idx.roads.length; ri++) for (let i = 1; i < profiles[ri].pts.length; i++) emit(ri, i, null, coll, decks);
     return (made = { bridges: solidGeometry(decks), collision: solidGeometry(coll) });
   };
-  return { mesh: m, profiles, solids, cells };
+  return { mesh: m, profiles, lanes, solids, cells };
 }
 
 /** Tunnel and underpass mouths where a street dives under: concrete headwall, dark opening. */
@@ -599,6 +606,31 @@ function taperJoins(profiles: RoadProfile[]) {
   });
 }
 
+// A mapped path can continue across a street without being a marked crossing. Sink only
+// the overlapping stretches below the asphalt. The same heights feed drawing and physics.
+function meetRoads(profiles: RoadProfile[], lanes: Lanes, t: Terrain) {
+  for (const p of profiles) {
+    if (p.bridge || (p.c !== 3 && p.c !== 4)) continue;
+    for (let i = 1; i < p.pts.length; i++) {
+      const [x, z] = p.pts[i - 1], [X, Z] = p.pts[i];
+      const n = Math.ceil((p.along[i] - p.along[i - 1]) / 1.5) || 1;
+      const margin = Math.min(2, p.hw * Math.max(p.wf[i - 1], p.wf[i]));
+      for (let j = 0; j <= n; j++) {
+        if (!lanes.contains(x + (X - x) * j / n, z + (Z - z) * j / n, false, margin)) continue;
+        p.lift ??= new Float32Array(p.pts.length).fill(ROAD_LIFT[p.c]);
+        p.lift[i - 1] = p.lift[i] = 0.055;
+        p.ys[i - 1] = t.height(x, z) + p.lift[i - 1];
+        p.ys[i] = t.height(X, Z) + p.lift[i];
+        break;
+      }
+    }
+  }
+}
+
+function liftAt(p: RoadProfile, i: number, u: number) {
+  return p.lift ? p.lift[i - 1] + (p.lift[i] - p.lift[i - 1]) * u : ROAD_LIFT[p.c];
+}
+
 /**
  * Tram tracks run in the street. Where a track lies inside a street or square surface, it gets no bed of its
  * own: its rails are set in that paving, at that surface's height (`cover`, the surface's lift above the
@@ -630,7 +662,7 @@ function tramsOnTop(profiles: RoadProfile[], t: Terrain) {
         const d = Math.hypot(ax + ddx * u - x, az + ddz * u - z);
         // (the rails, 0.8 m either side of the centre, both within that surface)
         if (d > p.hw * Math.min(p.wf[i - 1], p.wf[i]) - 0.9) continue;
-        top = Math.max(top, ROAD_LIFT[p.c]);
+        top = Math.max(top, liftAt(p, i, u));
       }
       return top;
     });
@@ -666,6 +698,7 @@ function freeWidths(profiles: RoadProfile[]) {
       const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
       let jlo = -p.hw, jhi = p.hw;
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const [q, i] of grid.get(`${cx + dx},${cz + dz}`) ?? []) {
+        if (p.bridge !== q.bridge) continue;
         const [ax, az] = q.pts[i - 1], [bx, bz] = q.pts[i];
         const ddx = bx - ax, ddz = bz - az, l2 = ddx * ddx + ddz * ddz || 1;
         const u = Math.max(0, Math.min(1, ((x - ax) * ddx + (z - az) * ddz) / l2));
@@ -838,7 +871,7 @@ export function surfaceHeight(profiles: RoadProfile[], t: Terrain): (x: number, 
       if (Math.hypot(ax + ddx * u - x, az + ddz * u - z) > p.hw * Math.max(p.wf[i - 1], p.wf[i])) continue;
       if (p.bridge) y = Math.max(y, p.ys[i - 1] + (p.ys[i] - p.ys[i - 1]) * u);
       else if (p.c === 5) { if (!p.cover || p.cover[i] < 0) y = Math.max(y, g + ROAD_LIFT[5]); }
-      else y = Math.max(y, g + ROAD_LIFT[p.c]);
+      else y = Math.max(y, g + liftAt(p, i, u));
     }
     return y;
   };

@@ -22,8 +22,9 @@ function shopWalls(idx: CityIndex) {
 export class Streets {
   private grid = new Map<number, Seg[]>();
 
-  /** the ground height (shop floors on a hero street rise with the pavement in front of them) */
+  private terrain: CityIndex["terrain"];
   constructor(idx: CityIndex, readonly ground: (x: number, z: number) => number = () => -Infinity, readonly shops = shopWalls(idx)) {
+    this.terrain = idx.terrain;
     for (const r of idx.roads) {
       if (r.c === ROAD.rail || r.c === ROAD.tram) continue;
       for (let i = 2; i < r.p.length; i += 2) {
@@ -40,6 +41,25 @@ export class Streets {
   }
 
   private key(x: number, z: number) { return (x + 4096) * 8192 + (z + 4096); }
+
+  /** Terrain is linear inside each triangle. Check the endpoints and every
+   * grid edge and diagonal the wall crosses, then allow for the raised pavement. */
+  floor(ax: number, az: number, bx: number, bz: number, base: number) {
+    let high = Math.max(this.ground(ax, az), this.ground(bx, bz));
+    const { x0, z0, cell } = this.terrain;
+    const dx = bx - ax, dz = bz - az;
+    const sample = (start: number, delta: number) => {
+      const end = start + delta;
+      for (let d = (Math.floor(Math.min(start, end) / cell) + 1) * cell; d < Math.max(start, end); d += cell) {
+        const u = (d - start) / delta;
+        high = Math.max(high, this.ground(ax + dx * u, az + dz * u));
+      }
+    };
+    sample(ax - x0, dx);
+    sample(az - z0, dz);
+    sample(ax - x0 + az - z0, dx + dz);
+    return Math.max(base, high + 0.16);
+  }
 
   /** Street class the wall a→b faces (outward normal side), or -1. */
   facing(ax: number, az: number, bx: number, bz: number, reach = 7): number {

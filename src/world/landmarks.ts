@@ -1,11 +1,37 @@
-// Landmark models brought in from outside (made with pipeline/landmark-models.ts): one flat colour, faceted
-// like the rest of the city, each placed on the feature it belongs to.
 import * as THREE from "three";
 import type { CityIndex, Terrain } from "./data";
+import { galata } from "./galata";
 import { Builder } from "./geom";
 import { ZAFER_SEAT } from "./monuments";
 
-/** A landmark model as the city draws it: one flat colour, faceted, casting shadows. */
+// The import palette contains sRGB bytes. Convert once for Lambert lighting and
+// darken recesses where adjacent edges rise above the local tangent plane.
+function shadeRelief(g: THREE.BufferGeometry) {
+  if (!g.index) return;
+  g.computeVertexNormals();
+  const { position, normal, color } = g.attributes;
+  const edges = new Float32Array(position.count), count = new Uint16Array(position.count);
+  const p = new THREE.Vector3(), q = new THREE.Vector3(), n = new THREE.Vector3();
+  const ids = g.index.array;
+  for (let i = 0; i < ids.length; i += 3) {
+    for (let j = 0; j < 3; j++) {
+      const a = ids[i + j], b = ids[i + (j + 1) % 3];
+      q.fromBufferAttribute(position, b).sub(p.fromBufferAttribute(position, a)).normalize();
+      edges[a] += q.dot(n.fromBufferAttribute(normal, a));
+      edges[b] -= q.dot(n.fromBufferAttribute(normal, b));
+      count[a]++; count[b]++;
+    }
+  }
+  const c = new THREE.Color();
+  for (let i = 0; i < position.count; i++) {
+    const depth = Math.max(0, edges[i] / (count[i] || 1));
+    c.fromBufferAttribute(color, i).convertSRGBToLinear().multiplyScalar(1 - Math.min(0.48, depth * 1.45));
+    color.setXYZ(i, c.r, c.g, c.b);
+  }
+  g.deleteAttribute("normal"); // flat shading uses the triangle, not the averaged normal
+}
+
+/** A landmark model as the city draws it: faceted and casting shadows. */
 export async function loadLandmark(url: string, color?: string): Promise<THREE.Object3D> {
   const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
   const g = await new GLTFLoader().loadAsync(url);
@@ -14,6 +40,7 @@ export async function loadLandmark(url: string, color?: string): Promise<THREE.O
     if (!m.isMesh) return;
     // its own colours, painted on import (pipeline/landmark-models.ts), else the one given
     const painted = !!m.geometry.getAttribute("color");
+    if (painted && !color) shadeRelief(m.geometry);
     m.material = new THREE.MeshLambertMaterial(painted && !color ? { vertexColors: true, flatShading: true } : { color: color ?? "#cccccc", flatShading: true });
     m.castShadow = m.receiveShadow = true;
   });
@@ -24,11 +51,21 @@ export async function loadLandmark(url: string, color?: string): Promise<THREE.O
  * The city's landmark models (Ayasofya, the Galata Tower…), each where the map build fitted it. `solid` gets
  * each one's triangles in world space, for Badem to bump into and climb.
  */
-export function placeLandmarks(idx: CityIndex, t: Terrain, solid: (g: THREE.BufferGeometry) => void): { group: THREE.Group; inside: (x: number, y: number, z: number) => boolean } {
+export function placeLandmarks(idx: CityIndex, t: Terrain, facade: THREE.Material, solid: (g: THREE.BufferGeometry) => void): { group: THREE.Group; inside: (x: number, y: number, z: number) => boolean } {
   const group = new THREE.Group();
   // each model's ground plan: 1 m cells (in its own frame) with the height it rises to there
   const plans: { x: number; z: number; y: number; cos: number; sin: number; cells: Map<string, number>; feet: Map<string, number> }[] = [];
   for (const lm of idx.landmarks ?? []) {
+    if (lm.file === "galata-tower.glb") {
+      // The map supplies the centre and base. Build the south-facing portal in world space.
+      const b = new Builder();
+      galata(b, lm.x, lm.z, lm.y, 67, 7.5, 2);
+      const mesh = new THREE.Mesh(b.build({ normals: false }), facade);
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+      solid(mesh.geometry);
+      continue;
+    }
     loadLandmark(`${import.meta.env.BASE_URL}models/landmarks/${lm.file}`).then((m) => {
       m.position.set(lm.x, lm.y, lm.z);
       m.rotation.y = lm.yaw;
@@ -40,12 +77,10 @@ export function placeLandmarks(idx: CityIndex, t: Terrain, solid: (g: THREE.Buff
       m.traverse((o) => {
         const me = o as THREE.Mesh;
         if (!me.isMesh) return;
-        const g = (me.geometry.index ? me.geometry.toNonIndexed() : me.geometry.clone()).applyMatrix4(me.matrixWorld);
+        // Read the local plan before transforming those same vertices for collision.
+        const g = me.geometry.index ? me.geometry.toNonIndexed() : me.geometry.clone();
         for (const k of Object.keys(g.attributes)) if (k !== "position") g.deleteAttribute(k);
-        solid(g);
-        // (the plan, from the model's own triangles before they were placed)
-        const loc = me.geometry.index ? me.geometry.toNonIndexed() : me.geometry;
-        const a = loc.getAttribute("position").array as Float32Array;
+        const a = g.getAttribute("position").array as Float32Array;
         for (let i = 0; i < a.length; i += 9) {
           const top = Math.max(a[i + 1], a[i + 4], a[i + 7]), foot = Math.min(a[i + 1], a[i + 4], a[i + 7]);
           const x0 = Math.floor(Math.min(a[i], a[i + 3], a[i + 6])), x1 = Math.floor(Math.max(a[i], a[i + 3], a[i + 6]));
@@ -57,6 +92,7 @@ export function placeLandmarks(idx: CityIndex, t: Terrain, solid: (g: THREE.Buff
             if ((feet.get(k) ?? Infinity) > foot) feet.set(k, foot);
           }
         }
+        solid(g.applyMatrix4(me.matrixWorld));
       });
       plans.push({ x: lm.x, z: lm.z, y: lm.y, cos: Math.cos(lm.yaw), sin: Math.sin(lm.yaw), cells, feet });
       // foundation: on a slope the underside would hang open, so a stone plinth runs down to the ground
@@ -93,7 +129,8 @@ export function placeLandmarks(idx: CityIndex, t: Terrain, solid: (g: THREE.Buff
    * Whether (x, y, z) is within a model's walls, under its roofs. Models only have outsides, so without this
    * the player would find them hollow through a doorway or gap.
    */
-  const inside = (x: number, y: number, z: number) => plans.some((p) => {
+  const tower = idx.landmarks?.find(l => l.file === "galata-tower.glb");
+  const inModel = (x: number, y: number, z: number) => plans.some((p) => {
     const dx = x - p.x, dz = z - p.z;
     // (into the model's frame: undoing its turn)
     const lx = dx * p.cos - dz * p.sin, lz = dx * p.sin + dz * p.cos;
@@ -101,6 +138,13 @@ export function placeLandmarks(idx: CityIndex, t: Terrain, solid: (g: THREE.Buff
     // (from the foot of its walls: under what overhangs, the Galata Tower's balcony, is outside)
     return h !== undefined && h > 3 && y > p.y + Math.max(0.05, (p.feet.get(k) ?? 0) - 0.3) && y < p.y + h - 0.6;
   });
+  const inside = (x: number, y: number, z: number) => {
+    if (tower && y < tower.y + 47.8) {
+      const radius = y > tower.y + 42.8 ? 6.8 : 7.45;
+      if ((x - tower.x) ** 2 + (z - tower.z) ** 2 < radius * radius) return true;
+    }
+    return inModel(x, y, z);
+  };
   return { group, inside };
 }
 

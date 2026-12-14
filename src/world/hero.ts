@@ -7,7 +7,7 @@ import type { RoadProfile } from "./ground";
 import { Builder, rand, solidGeometry } from "./geom";
 import { CYL, OCT, place } from "./shapes";
 import { Quads, tex } from "./atlas";
-import { Storefronts } from "./storefront";
+import { displayBase, Storefronts } from "./storefront";
 
 type Hero = NonNullable<CityIndex["heroes"]>[number];
 const C = (h: string) => new THREE.Color(h);
@@ -234,7 +234,7 @@ export class HeroStreets {
       for (let k = 0; k < n; k++) {
         if (uw < 2.6) continue;
         const cx = ax + dx * uw * (k + 0.5), cz = az + dz * uw * (k + 0.5);
-        const base = t.height(cx, cz) - 0.16;
+        const base = displayBase(t.height, cx, cz, dx, dz, uw);
         const topY = Math.min(shopTop, base + 4.04);
         const trim = shops.add(col, h.id, seed + k * 31, cx, cz, dx, dz, uw, base, topY);
         if (rand(seed, 40 + k) < 0.32) {

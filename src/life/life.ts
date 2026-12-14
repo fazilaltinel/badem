@@ -9,6 +9,7 @@ import { Gulls, StreetCats } from "./animals";
 import { Ferries } from "./ferries";
 import type { Mover } from "./mover";
 import { Path, rnd } from "./path";
+import type { WalkSpace } from "./walks";
 import { People } from "./people";
 import { Cars, Trams } from "./traffic";
 
@@ -25,15 +26,15 @@ export class Life {
   readonly movers: Mover[];
   private t = 0;
 
-  constructor(idx: CityIndex, profiles: RoadProfile[], material: THREE.Material, tier: Tier, catUrl: string, isLand?: (x: number, z: number) => boolean, occupied?: (x: number, z: number, r: number) => boolean, ground?: (x: number, z: number) => number) {
+  constructor(idx: CityIndex, profiles: RoadProfile[], material: THREE.Material, tier: Tier, catUrl: string, space: WalkSpace, terrain: (x: number, z: number) => number, isLand?: (x: number, z: number) => boolean, occupied?: (x: number, z: number, r: number) => boolean, ground?: (x: number, z: number) => number) {
     const k = DENSITY[tier.name];
     this.ferries = new Ferries(idx, material, isLand);
     this.trams = new Trams(profiles, material);
-    this.cars = new Cars(profiles, k, idx.hotspots.slice(1).map((h) => h.pos));
+    this.cars = new Cars(profiles, k, idx.hotspots.slice(1).map((h) => h.pos), terrain);
     // people as the streets hold them: about 30 per km of footway and street (× k), weighted to the sights
     let walkKm = 0;
     for (const p of profiles) if ((p.c === ROAD.ped || p.c === ROAD.steps || p.c === ROAD.street) && p.total > 12) walkKm += p.total / 1000;
-    this.people = new People(profiles, idx.hotspots, idx.piers ?? [], material, Math.min(14000, Math.round(walkKm * 30 * k)), tier, occupied, ground);
+    this.people = new People(profiles, idx.hotspots, idx.piers ?? [], material, Math.min(14000, Math.round(walkKm * 30 * k)), tier, space, occupied, ground);
     const centres: [number, number][] = [];
     for (let i = 0; i < (idx.piers ?? []).length; i += 2) centres.push([idx.piers[i] / 10, idx.piers[i + 1] / 10]);
     this.gulls = new Gulls(centres.length ? centres : [[0, 0]], this.ferries.boats.filter((b) => b.kind !== "motor").map((b) => b.mesh), Math.round((centres.length ? 200 : 0) * k)); // (gulls follow the ferries: none inland)

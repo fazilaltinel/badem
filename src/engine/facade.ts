@@ -3,7 +3,7 @@
 // fades into its average colour, so there is no shimmering.
 import * as THREE from "three";
 
-export const PATTERN = { none: 0, apartman: 1, wooden: 2, commercial: 3, stone: 4, mosque: 5, historic: 6, balcony: 7 } as const;
+export const PATTERN = { none: 0, apartman: 1, wooden: 2, commercial: 3, stone: 4, mosque: 5, historic: 6, balcony: 7, masonry: 8 } as const;
 
 const DECL = /* glsl */ `
 varying vec4 vWall;
@@ -32,7 +32,7 @@ vec3 shopFloor(vec3 wall, float u, float v, float len, float gh, float seed, flo
   }
   // A glazed entrance, an adjacent display, transom and recessed kickplate.
   float post = min(width * 0.46, 1.32);
-  float bottom = x < post ? 0.13 : 0.43;
+  float bottom = x < post ? 0.14 : 0.56;
   float pane = fBand(y, bottom, 2.76, aa) * smoothstep(0.23-aa, 0.23+aa, edge);
   pane *= 1.0 - max(fBox(x - post, 0.049, aa), fBox(y - 2.19, 0.044, aa));
   vec3 glass = mix(vec3(0.052,0.062,0.061), vec3(0.22,0.309,0.35), smoothstep(0.6, 2.7, y));
@@ -52,6 +52,17 @@ vec3 facade(vec3 base, float px) {
   float u = vWall.x, v = vWall.y, len = vWall.z, H = vWall.w;
   float fh = vPat.y, gh = abs(vPat.z), seed = floor(vPat.w + 0.5);
   float aa = px * 0.7;
+  if (p == 8) {
+    if (px > 0.28) return base;
+    float row = floor(v / 0.32);
+    vec2 size = vec2(0.48 + 0.42 * fHash(vec2(row, 2.0)), 0.32);
+    vec2 cell = vec2(u + row * 0.37, v) / size;
+    float tone = fHash(floor(cell)) - 0.5;
+    vec2 edge = (0.5 - abs(fract(cell) - 0.5)) * size;
+    float joint = 1.0 - smoothstep(0.014 - aa, 0.014 + aa, min(edge.x, edge.y));
+    vec3 stone = base * (1.0 + tone * vec3(0.41, 0.43, 0.48) + 0.18 * joint);
+    return mix(stone, base, smoothstep(0.04, 0.28, px));
+  }
   if (p == 7) {
     // Panel seams and handrail on the solid balcony front, using its existing two triangles.
     float pitch = len / max(1.0, floor(len / 1.2 + 0.5));
@@ -64,6 +75,11 @@ vec3 facade(vec3 base, float px) {
   vec3 avg = mix(base, vec3(0.16), p == 3 ? 0.20 : 0.095);
   if (px > 0.48) return avg;
   float fade = smoothstep(0.15, 0.48, px);
+  // Solid stepped plinth below the first floor, including the downhill end of shops.
+  if (v < 0.0) {
+    float joint = fBox(mod(-v, 0.38) - 0.19, 0.012, aa);
+    return mix(base * (0.66 - 0.1 * joint), avg, fade);
+  }
   if (vPat.z < 0.0 && v < gh) return mix(base * 0.69, avg, fade);
   if (gh > 0.5 && v < gh && len > 0.01)
     return mix(shopFloor(base, u, v, len, gh, seed, aa), avg, fade);
@@ -151,6 +167,6 @@ export function makeFacadeMaterial(): THREE.MeshLambertMaterial {
       .replace("void main() {", "void main() {\n  float fPx = max(length(fwidth(vWall.xy)), 1e-4);")
       .replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor.rgb = facade(diffuseColor.rgb, fPx);");
   };
-  m.customProgramCacheKey = () => "facade-v4";
+  m.customProgramCacheKey = () => "facade-v5";
   return m;
 }

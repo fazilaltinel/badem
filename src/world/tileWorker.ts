@@ -29,7 +29,7 @@ self.onmessage = (e: MessageEvent<TileWorkerMsg>) => {
   const m = e.data;
   if (m.type === "init") {
     tileSize = m.tile;
-    const idx = { roads: m.roads, bazaar: m.bazaar } as CityIndex;
+    const idx = { roads: m.roads, bazaar: m.bazaar, terrain: m.terrain } as CityIndex;
     setBazaar(idx);
     const t = terrainOf(m.terrain, m.heights);
     streets = new Streets(idx, (x, z) => t.height(x, z), m.shops);

@@ -9,12 +9,13 @@ import { PATTERN } from "../engine/facade";
 import type { BuildingRec } from "./data";
 import { area, centre, isConvex, obb, pointIn, type P2 } from "./footprint";
 import { Builder, pick, rand, type V3 } from "./geom";
+import { galata } from "./galata";
 import { mosque } from "./mosque";
 import { guvenAniti, seraskerGate } from "./monuments";
 import { bazaarRoof, bedestenRoof } from "./bazaar";
 import { cap, CONE, CYL, DISH, DOME, hipRoof, minaret, ONION, place, prism, pyramid, TANK, type Level } from "./shapes";
 import { ROAD, type Streets } from "./streets";
-import { AWNINGS, IRON, KIND, KIND_WALL, LEAD, ROOF, ROOF_FLAT, ROOF_TILE, STYLE, TANKS, WALLS } from "./styles";
+import { AWNINGS, IRON, KIND, KIND_WALL, LEAD, LEAD_DARK, ROOF, ROOF_FLAT, ROOF_TILE, STYLE, TANKS, WALLS } from "./styles";
 
 export type { Level };
 
@@ -119,40 +120,61 @@ function mappedRoof(b: Builder, p: Plan, lv: Level, color: THREE.Color) {
 
 const ANIT_STONE = new THREE.Color("#e6dcc6");
 
-/**
- * Anıtkabir's Hall of Honour: a travertine temple on a stepped podium, a peristyle of square pillars all
- * round a solid hall, a deep entablature and a low stepped attic. OSM maps every pillar as a building part:
- * when present they stand as themselves (see buildTile) and this draws the rest at their height; otherwise it draws its own.
- */
-function anitkabir(b: Builder, rec: BuildingRec, lv: Level, parts: BuildingRec[]) {
-  const stone = new THREE.Color("#e6dcc6"), shade = new THREE.Color("#c9bea6"), dark = new THREE.Color("#8e8574");
-  const o = obb(rec.rings[0] as P2[]);
-  const y0 = rec.base;
-  const podiumTop = parts.length ? Math.min(...parts.map((p) => p.base)) : y0 + Math.min(5, (rec.top - y0) * 0.3);
-  const topOf = parts.length ? Math.max(...parts.map((p) => p.top)) : Math.max(rec.top, y0 + 18);
-  const podium = Math.max(1, podiumTop - y0), ent = Math.min(3.2, (topOf - podiumTop) * 0.16);
-  const at = (u: number, v: number): [number, number] => [o.cx + o.dx * u - o.dz * v, o.cz + o.dz * u + o.dx * v];
-  // the podium, in three steps
-  for (let k = 0; k < 3; k++) {
-    const g = 1.4 * (2 - k);
-    b.box(o.cx, y0 + (podium * (k + 1)) / 3 - podium / 6 - 0.3, o.cz, o.dx, o.dz, o.L + g, podium / 6 + 0.3, o.W + g, stone, shade);
+export function hallPlan(rec: BuildingRec, streets: Streets) {
+  const { cx, cz, dx, dz, L, W } = obb(rec.rings[0]);
+  // Face the mapped porticoes of the ceremonial square, to the south-west.
+  const front = dx > 0 ? -1 : 1;
+  const at = (u: number, v: number): P2 => [cx + dx * u * front - dz * v, cz + dz * u * front + dx * v];
+  const run = 14.7, toe = L + 1.9 + run;
+  const low = Math.max(rec.base, streets.ground(...at(toe, 0)) + 0.1);
+  const floor = low + 42 * 0.15;
+  const roof = floor + 14.4, base = rec.base - 1.5;
+  return { cx, cz, dx, dz, L, W, at, run, toe, low, floor, roof, base };
+}
+
+// The mapped pillars are individually draped on a hillside. Seat all of them on
+// one terrace, using the uphill end and the documented 14.4 m colonnade.
+function anitkabir(b: Builder, rec: BuildingRec, lv: Level, parts: BuildingRec[], streets: Streets) {
+  const { cx, cz, dx, dz, L, W, at, run, toe, low, floor, roof, base } = hallPlan(rec, streets);
+  const stone = ANIT_STONE, shade = new THREE.Color("#bcae94"), trim = new THREE.Color("#d0b992");
+  const bronze = new THREE.Color("#403932"), shadow = new THREE.Color("#766851");
+  const box = (u: number, v: number, y: number, l: number, w: number, h: number, col: THREE.Color, top = col) => {
+    const [x, z] = at(u, v);
+    b.box(x, y + h / 2, z, dx, dz, l, h / 2, w, col, top);
+  };
+  box(0, 0, base, L + 1.6, W + 1.6, floor - base - 0.55, shade);
+  box(0, 0, floor - 0.55, L + 1.9, W + 1.9, 0.55, stone);
+  box(0, 0, floor, L - 7, W - 7, 14.4, shadow);
+  for (const part of parts) {
+    const [x, z] = centre(part.rings[0]);
+    if (Math.abs((x - cx) * dx + (z - cz) * dz) < L - 4 && Math.abs((z - cz) * dx - (x - cx) * dz) < W - 4) continue;
+    prism(b, part.rings[0], floor, roof, stone, null, null);
   }
-  const ht = topOf - ent - podiumTop;
-  // the hall inside the colonnade
-  b.box(o.cx, podiumTop + ht / 2, o.cz, o.dx, o.dz, Math.max(1, o.L - 5), ht / 2, Math.max(1, o.W - 5), shade);
-  if (!parts.length) {
-    if (lv > 0) {
-      const step = 3.6, ins = 1.2;
-      const along = (len: number) => Math.max(2, Math.round((2 * (len - ins)) / step));
-      const nu = along(o.L), nv = along(o.W);
-      for (let i = 0; i <= nu; i++) for (const sv of [-1, 1]) { const [x, z] = at(-o.L + ins + (i * 2 * (o.L - ins)) / nu, sv * (o.W - ins)); b.box(x, podiumTop + ht / 2, z, o.dx, o.dz, 0.7, ht / 2, 0.7, stone); }
-      for (let j = 1; j < nv; j++) for (const su of [-1, 1]) { const [x, z] = at(su * (o.L - ins), -o.W + ins + (j * 2 * (o.W - ins)) / nv); b.box(x, podiumTop + ht / 2, z, o.dx, o.dz, 0.7, ht / 2, 0.7, stone); }
-    } else b.box(o.cx, podiumTop + ht / 2, o.cz, o.dx, o.dz, o.L - 1, ht / 2, o.W - 1, stone);
+  box(0, 0, roof, L + 0.15, W + 0.15, 0.38, trim);
+  box(0, 0, roof + 0.38, L, W, 3.15, stone);
+  box(0, 0, roof + 3.53, L + 0.28, W + 0.28, 0.32, trim);
+  box(0, 0, roof + 3.85, L - 3, W - 3, 1.2, shade, LEAD_DARK);
+  const steps = lv ? 42 : 7;
+  for (let k = 0; k < steps; k++) {
+    const y = low + (floor - low) * (k + 1) / steps;
+    box(toe - (k + 0.5) * run / steps, 0, low - 1.5, run / steps / 2, W * 0.63, y - low + 1.5, shade, stone);
   }
-  // the entablature over the pillars, and the attic
-  b.box(o.cx, topOf - ent / 2, o.cz, o.dx, o.dz, o.L - 0.6, ent / 2, o.W - 0.6, stone, shade);
-  b.box(o.cx, topOf + 0.9, o.cz, o.dx, o.dz, (o.L - 0.6) * 0.72, 0.9, (o.W - 0.6) * 0.62, stone, shade);
-  if (lv === 2) b.box(o.cx, topOf - ent * 0.45, o.cz, o.dx, o.dz, o.L - 0.55, 0.12, o.W - 0.55, dark); // a shadow line in the frieze
+  if (!lv) return;
+  for (const sign of [-1, 1]) {
+    for (let k = 0; k < 3; k++) {
+      box(L + 1.9 + (k + 0.5) * run / 3, sign * W * 0.8, low - 1.5, run / 6, W * 0.17, floor - low + 2 - k * 1.65, trim, stone);
+    }
+    for (let k = -5; k <= 5; k++) box(k * 4.4, sign * (W + 1.61), floor - 2.3, 0.68, 0.035, 0.92, shadow);
+  }
+  // Recessed bronze doors, divided into panels, behind the central columns.
+  for (const v of [-6.1, 0, 6.1]) {
+    box(L - 6.92, v, floor, 0.12, 2.16, 9.25, shade);
+    box(L - 6.76, v, floor, 0.08, 1.89, 8.92, bronze);
+    if (lv === 2) {
+      for (const j of [-1, 0, 1]) box(L - 6.66, v + j * 1.82, floor, 0.04, 0.04, 8.9, trim);
+      for (let j = 1; j <= 5; j++) box(L - 6.66, v, floor + j * 1.75, 0.04, 1.84, 0.065, trim);
+    }
+  }
 }
 
 /**
@@ -369,51 +391,6 @@ function beyazitTower(b: Builder, rec: BuildingRec, lv: Level) {
   if (lv > 0) for (let i = 0; i < 4; i++) archWindow(b, cx, cz, (i / 4) * Math.PI * 2 + 0.4, R * 0.995, Y(8 + i * 11), 0.6, 1.4, dark);
 }
 
-/**
- * The Galata Tower (1348): a round shaft of rough grey stone with slits of windows, a corbelled cornice,
- * then the top: a ring of tall arched windows, the balcony running round on its corbels, a second ring of
- * arched windows and the tall lead cone with its finial (66 m in all, 16.5 m
- * across, the cone about as tall as the tower is wide).
- */
-function galata(b: Builder, rec: BuildingRec, lv: Level) {
-  const stone = new THREE.Color("#a3977f"), stoneL = new THREE.Color("#b8ac95"), dark = new THREE.Color("#2e2a26"), corbel = new THREE.Color("#8f846f");
-  const [cx, cz] = centre(rec.rings[0] as P2[]);
-  const k = Math.max(55, rec.top - rec.base) / 66, y0 = rec.base;
-  const Y = (h: number) => y0 + h * k;
-  const R = Math.max(6.5, Math.min(9, Math.sqrt(area(rec.rings[0] as P2[]) / Math.PI)));
-  const seg = lv === 2 ? 20 : lv === 1 ? 16 : 10;
-  const cyl = (y: number, h: number, r0: number, r1: number, col: THREE.Color, n = seg) =>
-    b.add(new THREE.CylinderGeometry(r1, r0, h, n, 1), place(cx, y + h / 2, cz, 1, 1, 1), col);
-  cyl(y0 - 2, Y(37) - y0 + 2, R * 1.03, R, stone);                                   // the shaft
-  cyl(Y(37), 0.7 * k, R * 1.02, R * 1.08, corbel);                                   // corbel band
-  cyl(Y(37) + 0.7 * k, Y(42) - Y(37) - 0.7 * k, R * 0.99, R * 0.98, stoneL);          // lower ring of windows
-  cyl(Y(42), 0.45 * k, R * 1.0, R * 1.16, corbel);                                   // the balcony on its corbels
-  cyl(Y(42) + 0.45 * k, 0.3, R * 1.16, R * 1.16, stoneL);
-  cyl(Y(42.75), Y(47) - Y(42.75), R * 0.93, R * 0.92, stoneL);                        // upper ring of windows
-  cyl(Y(47), 0.5 * k, R * 0.95, R * 1.0, corbel);                                    // eave
-  b.add(new THREE.ConeGeometry(R * 0.98, Y(64) - Y(47.5), seg, 1), place(cx, (Y(47.5) + Y(64)) / 2, cz, 1, 1, 1), LEAD);
-  b.add(CYL[0], place(cx, Y(65.2), cz, 0.12, Y(66) - Y(64), 0.12), IRON);              // finial
-  b.add(new THREE.SphereGeometry(0.35, 6, 4), place(cx, Y(64.6), cz, 1, 1, 1), IRON);
-  if (lv === 0) return;
-  // the balcony railing
-  for (let i = 0; i < seg * 2; i++) {
-    const a = (i / (seg * 2)) * Math.PI * 2, x = cx + Math.cos(a) * R * 1.14, z = cz + Math.sin(a) * R * 1.14;
-    b.box(x, Y(42) + 0.45 * k + 0.3 + 0.55, z, -Math.sin(a), Math.cos(a), (Math.PI * R * 1.14) / (seg * 2), 0.04, 0.03, IRON);
-    b.box(x, Y(42) + 0.45 * k + 0.3 + 0.27, z, -Math.sin(a), Math.cos(a), 0.03, 0.27, 0.03, IRON);
-  }
-  // windows: arched openings, 16 round each ring; the shaft's small windows climbing in a few lines
-  const win = (a: number, r: number, y: number, w: number, h: number) => archWindow(b, cx, cz, a, r, y, w, h, dark);
-  for (let i = 0; i < 16; i++) {
-    const a = ((i + 0.5) / 16) * Math.PI * 2;
-    win(a, R * 0.98, Y(39.3), 1.35, 2.6 * k);
-    win(a, R * 0.92, Y(44.6), 1.2, 2.3 * k);
-  }
-  for (let j = 0; j < 5; j++) for (let i = 0; i < 6; i++) {
-    const a = ((i + (j % 2) * 0.5) / 6) * Math.PI * 2 + 0.3;
-    win(a, R * (1.03 - (0.03 * (Y(6 + j * 6.5) - y0)) / (Y(37) - y0)), Y(6 + j * 6.5), 0.6, 1.4);
-  }
-}
-
 /** Atakule: a slim concrete shaft carrying a disc of glass and a mast. */
 function atakule(b: Builder, rec: BuildingRec, lv: Level) {
   const concrete = new THREE.Color("#ddd8cc"), glass = new THREE.Color("#46606c"), band = new THREE.Color("#b9b2a2");
@@ -442,7 +419,11 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
     if (rec.kind === KIND.hacibayram) { hacibayram(b, rec, lv); continue; }
     if (rec.kind === KIND.portico) { portico(b, rec, lv); continue; }
     if (rec.kind === KIND.tbmm) { tbmm(b, rec, lv); continue; }
-    if (rec.kind === KIND.galata && style !== STYLE.part) { galata(b, rec, lv); continue; }
+    if (rec.kind === KIND.galata && style !== STYLE.part) {
+      const [x, z] = centre(rings[0]);
+      galata(b, x, z, base, Math.max(55, H), Math.max(6.5, Math.min(9, Math.sqrt(area(rings[0]) / Math.PI))), lv);
+      continue;
+    }
     if (rec.kind === KIND.beyazitTower && style !== STYLE.part) { beyazitTower(b, rec, lv); continue; }
     if (rec.kind === KIND.uniGate) {
       // the long axis along the gate; it faces south, onto Beyazıt Square
@@ -463,13 +444,12 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
     if (style === STYLE.mosque) {
       const c = centre(rec.rings[0] as P2[]);
       const reach = Math.sqrt(area(rec.rings[0] as P2[])) + 25;
-      mosque(b, rec, lv, minarets.some(([mx, mz]) => Math.hypot(mx - c[0], mz - c[1]) < reach));
+      mosque(b, rec, lv, streets, minarets.some(([mx, mz]) => Math.hypot(mx - c[0], mz - c[1]) < reach));
       continue;
     }
 
     if (rec.kind === KIND.anitkabir) {
-      if (style === STYLE.part) prism(b, rings[0] as P2[], base, top, ANIT_STONE, null, ANIT_STONE); // a pillar
-      else anitkabir(b, rec, lv, recs.filter((r) => r.kind === KIND.anitkabir && r.style === STYLE.part));
+      if (style !== STYLE.part) anitkabir(b, rec, lv, recs.filter(r => r.kind === KIND.anitkabir && r.style === STYLE.part), streets);
       continue;
     }
     if (rec.kind === KIND.atakule) {
@@ -500,7 +480,7 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
 
     // walls, with shop floors on street-facing walls
     const shopy = style === STYLE.commercial || rec.kind === KIND.shops || (style === STYLE.apartman && rand(seed, 11) < 0.6);
-    const streetEdges: { ax: number; az: number; bx: number; bz: number; len: number; shopH: number; pattern: number }[] = [];
+    const streetEdges: { ax: number; az: number; bx: number; bz: number; len: number; floor: number; shopH: number; pattern: number }[] = [];
     const floorH = style === STYLE.part ? Math.max(4.5, Math.min(9, (p.wallTop - base) / 2)) : p.floorH;
     for (let ri = 0; ri < rings.length; ri++) {
       const r = rings[ri];
@@ -512,13 +492,24 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
         let pattern = style === STYLE.part && p.wallTop - base < 6 ? 0 : p.pattern;
         if (style === STYLE.apartman && row === "historic") pattern = PATTERN.historic;
         if (style === STYLE.apartman && row === "avenue") pattern = PATTERN.commercial;
-        let shopH = shopy && (sc === ROAD.main || sc === ROAD.street || sc === ROAD.ped) && H > 7 ? 3.8 : style === STYLE.commercial && lv === 0 ? 3.8 : 0;
-        // (a hero street's shops stand on its pavement: on a slope the shop floor reaches up to 3.8 m above
-        // the higher end of the front, not above the building's lowest corner)
-        if (row) shopH = 3.8 + Math.max(0, Math.max(streets.ground(ax, az), streets.ground(bx, bz)) - base);
-        if (sc >= 0) streetEdges.push({ ax, az, bx, bz, len, shopH, pattern });
-        // A negative shop height reserves this floor for the separate display mesh.
-        b.wallQuad(ax, az, bx, bz, y0, p.wallTop + parapet, p.wall, base, p.wallTop - base, [pattern, floorH, row ? -shopH : shopH, seed % 997]);
+        // The record starts at the lowest corner, often a floor below the uphill street.
+        // Keep the foundation, but set openings and projections from the local pavement.
+        const rise = !row && lv && len >= 9 && pattern && style !== STYLE.part
+          ? Math.abs(streets.ground(bx, bz) - streets.ground(ax, az)) : 0;
+        const shop = (shopy && (sc === ROAD.main || sc === ROAD.street || sc === ROAD.ped) && H > 7)
+          || (style === STYLE.commercial && lv === 0);
+        // Step long, steep runs in level bays. Mapped displays already step independently.
+        const n = rise > 1.1 ? Math.min(Math.floor(len / 4.5), Math.ceil(rise / 1.1)) : 1;
+        for (let k = 0; k < n; k++) {
+          const u = k / n, v = (k + 1) / n;
+          const x = ax + (bx - ax) * u, z = az + (bz - az) * u;
+          const X = ax + (bx - ax) * v, Z = az + (bz - az) * v;
+          const floor = pattern ? streets.floor(x, z, X, Z, base) : base;
+          const shopH = row || (shop && p.wallTop - floor >= 3.8) ? 3.8 : 0;
+          if (sc >= 0) streetEdges.push({ ax: x, az: z, bx: X, bz: Z, len: len / n, floor, shopH, pattern });
+          // A negative shop height reserves this floor for the separate display mesh.
+          b.wallQuad(x, z, X, Z, y0, p.wallTop + parapet, p.wall, floor, p.wallTop - floor, [pattern, floorH, row ? -shopH : shopH, seed % 997]);
+        }
         if (parapet && lv === 2) b.quad([bx, p.wallTop, bz], [ax, p.wallTop, az], [ax, p.wallTop + parapet, az], [bx, p.wallTop + parapet, bz], p.wall.clone().multiplyScalar(0.85));
       }
     }
@@ -556,7 +547,7 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
     let cumbas = 0;
     for (const e of streetEdges) {
       if (!wantsCumba || cumbas >= 2 || e.len < 4.5 || H < 6.5) continue;
-      const cy0 = base + Math.max(3.2, p.floorH, e.shopH + 0.45), cy1 = top - 0.5;
+      const cy0 = e.floor + Math.max(3.2, p.floorH, e.shopH + 0.45), cy1 = p.wallTop - 0.5;
       if (cy1 - cy0 < 1.8) continue;
       cumbas++;
       const w = Math.min(e.len * 0.55, 5.2) / 2, d = 0.85;
@@ -566,7 +557,7 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
       const cpat = [e.pattern, p.floorH, e.shopH, (seed + 5) % 997];
       const A: P2 = [mx - dx * w, mz - dz * w], B: P2 = [mx + dx * w, mz + dz * w];
       const A2: P2 = [A[0] + nx * d, A[1] + nz * d], B2: P2 = [B[0] + nx * d, B[1] + nz * d];
-      b.wallQuad(A2[0], A2[1], B2[0], B2[1], cy0, cy1, col, base, H, cpat);
+      b.wallQuad(A2[0], A2[1], B2[0], B2[1], cy0, cy1, col, e.floor, p.wallTop - e.floor, cpat);
       b.wallQuad(A[0], A[1], A2[0], A2[1], cy0, cy1, col, base, H, [0, 0, 0, 0]);
       b.wallQuad(B2[0], B2[1], B[0], B[1], cy0, cy1, col, base, H, [0, 0, 0, 0]);
       const under = p.wall.clone().multiplyScalar(0.75);
@@ -587,8 +578,8 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
         const rail = rand(seed, 15) < 0.5 ? IRON : p.wall;
         const panel = [PATTERN.balcony, 1, 0, rail === IRON ? 1 : 0];
         for (let f = 1; f < rec.floors; f++) {
-          const y = base + (e.shopH || p.floorH) + (f - 1) * p.floorH;
-          if (y > top - 2) break;
+          const y = e.floor + (e.shopH || p.floorH) + (f - 1) * p.floorH;
+          if (y > p.wallTop - 2) break;
           b.box(mx, y, mz, dx, dz, w, 0.09, d / 2, p.wall.clone().multiplyScalar(0.92));
           b.box(mx + (nx * d) / 2, y + 0.55, mz + (nz * d) / 2, dx, dz, w, 0.5, 0.04, rail, IRON, panel);
         }
@@ -599,7 +590,7 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
       if (!e.shopH || e.len < 3 || rec.kind === KIND.shops) continue;
       const dx = (e.bx - e.ax) / e.len, dz = (e.bz - e.az) / e.len, nx = -dz, nz = dx;
       const col = pick(AWNINGS, seed, 30 + Math.floor(e.ax));
-      const y = base + 3.3, w = e.len * 0.42;
+      const y = e.floor + 3.3, w = e.len * 0.42;
       const mx = (e.ax + e.bx) / 2, mz = (e.az + e.bz) / 2;
       const A: V3 = [mx - dx * w, y, mz - dz * w], B: V3 = [mx + dx * w, y, mz + dz * w];
       const A2: V3 = [A[0] + nx * 1.3, y - 0.55, A[2] + nz * 1.3], B2: V3 = [B[0] + nx * 1.3, y - 0.55, B[2] + nz * 1.3];

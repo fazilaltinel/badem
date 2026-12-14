@@ -190,6 +190,12 @@ function shopMaterial() {
   return material;
 }
 
+/** Keep each display level and its bottom rail above the uphill pavement. */
+export function displayBase(height: (x: number, z: number) => number, x: number, z: number, dx: number, dz: number, w: number) {
+  const a = dx * w / 2, b = dz * w / 2;
+  return Math.max(height(x, z), height(x - a, z - b), height(x + a, z + b)) - 0.055;
+}
+
 /** Recess the door behind the projecting display. All faces in one district share a mesh. */
 export class Storefronts {
   private faces = new Quads();

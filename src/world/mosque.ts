@@ -5,6 +5,7 @@
 //   a domed portico or a courtyard ringed with domed arcades and a şadırvan, and minarets at the entrance corners.
 // Landmark mosques pass hand-set proportions through `kind` (100 + 10 × semi-domes + minarets).
 import * as THREE from "three";
+import type { Streets } from "./streets";
 import type { BuildingRec } from "./data";
 import { area, centre, obb, pointIn, type P2 } from "./footprint";
 import { Builder, rand } from "./geom";
@@ -15,7 +16,7 @@ const QIBLA_BEARING = 151.6; // degrees from north, from Istanbul
 const QX = Math.sin((QIBLA_BEARING * Math.PI) / 180), QZ = -Math.cos((QIBLA_BEARING * Math.PI) / 180);
 const WHITE = WALLS[STYLE.minaret][0];
 
-export function mosque(b: Builder, rec: BuildingRec, lv: Level, hasMinarets: boolean) {
+export function mosque(b: Builder, rec: BuildingRec, lv: Level, streets: Streets, hasMinarets: boolean) {
   const { seed, base, top, rings, kind } = rec;
   const outer = rings[0] as P2[];
   const a = area(outer);
@@ -38,7 +39,7 @@ export function mosque(b: Builder, rec: BuildingRec, lv: Level, hasMinarets: boo
 
   // ---- small neighbourhood mosque
   if (!hero && a < 170) {
-    walls(b, rings as P2[][], base - 0.3, top, wall, base, H);
+    walls(b, streets, rings as P2[][], base - 0.3, top, wall, base, H);
     cap(b, rings as P2[][], top - 0.1, STONE_DARK);
     hipRoof(b, o, top, Math.min(o.W * 0.55, 4), ROOF_TILE[seed % ROOF_TILE.length], wall.clone().multiplyScalar(0.8), 0.5);
     if (!hasMinarets) {
@@ -62,11 +63,11 @@ export function mosque(b: Builder, rec: BuildingRec, lv: Level, hasMinarets: boo
   const courtTop = courtyard ? Math.min(top, base + 9) : top;
   const hallTop = top;
 
-  walls(b, ringsP, base - 0.3, courtTop, wall, base, H);
+  walls(b, streets, ringsP, base - 0.3, courtTop, wall, base, H);
   cap(b, ringsP, courtTop - 0.05, LEAD_DARK);
   if (courtyard) {
     const ring = orient([at(hu + ha, hb), at(hu + ha, -hb), at(hu - ha, -hb), at(hu - ha, hb)], true);
-    walls(b, [ring], courtTop - 0.2, hallTop, wall, base, H);
+    walls(b, streets, [ring], courtTop - 0.2, hallTop, wall, base, H);
     cap(b, [ring], hallTop, LEAD_DARK);
   }
 
@@ -171,9 +172,10 @@ function orient(r: P2[], ccw: boolean): P2[] {
   return sa > 0 === ccw ? r : r.slice().reverse();
 }
 
-function walls(b: Builder, rings: P2[][], y0: number, y1: number, col: THREE.Color, base: number, H: number) {
+function walls(b: Builder, streets: Streets, rings: P2[][], y0: number, y1: number, col: THREE.Color, base: number, H: number) {
   for (const r of rings) for (let i = 0; i < r.length; i++) {
     const [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length];
-    b.wallQuad(ax, az, bx, bz, y0, y1, col, base, H, [5, Math.max(4.5, Math.min(9, (y1 - base) / 2)), 0, 11]);
+    const floor = streets.floor(ax, az, bx, bz, base);
+    b.wallQuad(ax, az, bx, bz, y0, y1, col, floor, H + base - floor, [5, Math.max(4.5, Math.min(9, (y1 - base) / 2)), 0, 11]);
   }
 }
