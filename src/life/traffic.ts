@@ -1,6 +1,7 @@
 // The T1 tram on its OSM tracks, and cars, yellow taxis and İETT buses wandering the street network.
 // Traffic keeps to the right and stops for Badem when she is in the way.
 import * as THREE from "three";
+import { driveableRuns } from "../world/sections";
 import { laneCount, type RoadProfile } from "../world/ground";
 import { Builder } from "../world/geom";
 import { batch, shade, upload } from "../world/instances";
@@ -243,7 +244,7 @@ export class Cars {
     return out.sort((a, b) => a.d - b.d).slice(0, n);
   }
   private band = new THREE.Vector2();
-  private edges: { path: Path; road: RoadProfile; a: string; b: string; c: number; oneway: boolean; lanes: number; park: boolean; hero: boolean }[] = [];
+  private edges: { path: Path; start: number; road: RoadProfile; a: string; b: string; c: number; oneway: boolean; lanes: number; park: boolean; hero: boolean }[] = [];
   private nodes = new Map<string, number[]>();
   private shadows: THREE.InstancedMesh;
   private bodies: THREE.InstancedMesh[];
@@ -258,11 +259,13 @@ export class Cars {
     const key = (x: number, z: number) => `${Math.round(x / 2)},${Math.round(z / 2)}`;
     for (const p of profiles) {
       if ((p.c !== ROAD.main && p.c !== ROAD.street) || p.total < 8) continue;
-      const a = key(...p.pts[0]), b = key(...p.pts[p.pts.length - 1]);
-      // lanes: from OSM, else as many 3.2 m lanes as fit (at least one each way on two-way streets)
       const lanes = laneCount(p);
-      const i = this.edges.push({ path: Path.fromProfile(p), road: p, a, b, c: p.c, oneway: p.oneway, lanes, park: !!p.park && p.oneway && lanes > 1, hero: !!p.hero }) - 1;
-      for (const k of [a, b]) { const l = this.nodes.get(k); if (l) l.push(i); else this.nodes.set(k, [i]); }
+      for (const [start, end] of driveableRuns(p)) {
+        const a = key(...p.pts[start]), b = key(...p.pts[end]);
+        const path = p.hasPinch ? new Path(p.pts.slice(start, end + 1).map(([x, z], j) => new THREE.Vector3(x, p.ys[start + j], z))) : Path.fromProfile(p);
+        const i = this.edges.push({ path, start, road: p, a, b, c: p.c, oneway: p.oneway, lanes, park: !!p.park && p.oneway && lanes > 1, hero: !!p.hero }) - 1;
+        for (const k of [a, b]) { const l = this.nodes.get(k); if (l) l.push(i); else this.nodes.set(k, [i]); }
+      }
     }
     // as many cars as the city's roads carry: about 7 per km of main road and 2 per km of street (× k)
     let mainKm = 0, streetKm = 0;
@@ -345,7 +348,7 @@ export class Cars {
       // in a lane of the free part of the road (a footway or tram track mapped alongside can cover its
       // edge): one-way streets use all their lanes, two-way ones the right-hand half
       const { road, path, lanes } = ee;
-      const { x: left, y: right } = path.laneEdges(road, c.s, this.band);
+      const { x: left, y: right } = path.laneEdges(road, c.s, this.band, ee.start);
       const mid = Math.round(lanes / 2);
       const first = ee.oneway || c.dir < 0 ? 0 : mid;
       const end = ee.oneway ? lanes - Number(ee.park) : c.dir > 0 ? lanes : mid;

@@ -549,8 +549,9 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
       if (!wantsCumba || cumbas >= 2 || e.len < 4.5 || H < 6.5) continue;
       const cy0 = e.floor + Math.max(3.2, p.floorH, e.shopH + 0.45), cy1 = p.wallTop - 0.5;
       if (cy1 - cy0 < 1.8) continue;
+      const w = Math.min(e.len * 0.55, 5.2) / 2, d = streets.projection(e, 0.85);
+      if (d < 0.35) continue;
       cumbas++;
-      const w = Math.min(e.len * 0.55, 5.2) / 2, d = 0.85;
       const dx = (e.bx - e.ax) / e.len, dz = (e.bz - e.az) / e.len, nx = -dz, nz = dx;
       const mx = (e.ax + e.bx) / 2 + dx * (rand(seed, 13 + cumbas) - 0.5) * (e.len / 2 - w), mz = (e.az + e.bz) / 2 + dz * (rand(seed, 13 + cumbas) - 0.5) * (e.len / 2 - w);
       const col = p.wall.clone().multiplyScalar(0.96);
@@ -573,7 +574,8 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
       for (const e of streetEdges.slice(0, 2)) {
         if (e.len < 4) continue;
         const dx = (e.bx - e.ax) / e.len, dz = (e.bz - e.az) / e.len, nx = -dz, nz = dx;
-        const w = Math.min(e.len * 0.6, 7) / 2, d = 1.0;
+        const w = Math.min(e.len * 0.6, 7) / 2, d = streets.projection(e, 1);
+        if (d < 0.4) continue;
         const mx = (e.ax + e.bx) / 2 + (nx * d) / 2, mz = (e.az + e.bz) / 2 + (nz * d) / 2;
         const rail = rand(seed, 15) < 0.5 ? IRON : p.wall;
         const panel = [PATTERN.balcony, 1, 0, rail === IRON ? 1 : 0];
@@ -589,11 +591,13 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
     for (const e of streetEdges) {
       if (!e.shopH || e.len < 3 || rec.kind === KIND.shops) continue;
       const dx = (e.bx - e.ax) / e.len, dz = (e.bz - e.az) / e.len, nx = -dz, nz = dx;
+      const depth = streets.projection(e, 1.3);
+      if (depth < 0.4) continue;
       const col = pick(AWNINGS, seed, 30 + Math.floor(e.ax));
       const y = e.floor + 3.3, w = e.len * 0.42;
       const mx = (e.ax + e.bx) / 2, mz = (e.az + e.bz) / 2;
       const A: V3 = [mx - dx * w, y, mz - dz * w], B: V3 = [mx + dx * w, y, mz + dz * w];
-      const A2: V3 = [A[0] + nx * 1.3, y - 0.55, A[2] + nz * 1.3], B2: V3 = [B[0] + nx * 1.3, y - 0.55, B[2] + nz * 1.3];
+      const A2: V3 = [A[0] + nx * depth, y - 0.42 * depth, A[2] + nz * depth], B2: V3 = [B[0] + nx * depth, y - 0.42 * depth, B[2] + nz * depth];
       b.quad(A, B, B2, A2, col);
       b.quad(A, A2, B2, B, col);
     }

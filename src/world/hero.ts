@@ -3,7 +3,8 @@
 // Parked cars and street trees come from dressing.ts and the pipeline.
 import * as THREE from "three";
 import type { CityIndex, Terrain } from "./data";
-import type { RoadProfile } from "./ground";
+import type { Lanes } from "./lanes";
+import type { Streets } from "./streets";
 import { Builder, rand, solidGeometry } from "./geom";
 import { CYL, OCT, place } from "./shapes";
 import { Quads, tex } from "./atlas";
@@ -145,12 +146,12 @@ export class HeroStreets {
     for (const st of this.streets) {
       const f = st.foot(x, z);
       if (f.d > st.hw + 9) continue;
-      return { wall: st.wallAt(f.s, f.side), y: this.t.height(x, z) + 0.12 };
+      return { wall: st.wallAt(f.s, f.side), y: this.t.height(x, z) };
     }
     return null;
   }
 
-  constructor(idx: CityIndex, private t: Terrain, private profiles: RoadProfile[]) {
+  constructor(idx: CityIndex, private t: Terrain, private lanes: Lanes, private walls: Streets) {
     const solid = new Builder({ col: false, wall: false, pat: false }) // (collision only: positions);
     for (const h of idx.heroes ?? []) this.build(h, idx, solid);
     const g = solidGeometry(solid);
@@ -198,20 +199,6 @@ export class HeroStreets {
       return d === Infinity ? hw + 6 : d;
     };
 
-    // the street's own road pieces
-    const mine = this.profiles.filter((pr) => (pr.c === 0 || pr.c === 1) && pr.pts.some(([x, z]) => foot(x, z).d < hw));
-    // the other streets (side streets joining it): nothing of ours stands in their mouths
-    const others = this.profiles.filter((pr) => pr.c <= 2 && !mine.includes(pr));
-    const inSideStreet = (x: number, z: number, margin = 1.2) => others.some((pr) => {
-      for (let i = 1; i < pr.pts.length; i++) {
-        const [ax, az] = pr.pts[i - 1], [bx, bz] = pr.pts[i];
-        if (Math.min(ax, bx) - 20 > x || Math.max(ax, bx) + 20 < x || Math.min(az, bz) - 20 > z || Math.max(az, bz) + 20 < z) continue;
-        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
-        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-        if (Math.hypot(ax + dx * u - x, az + dz * u - z) < pr.hw + margin) return true;
-      }
-      return false;
-    });
     this.streets.push({ foot, wallAt, hw });
     const col = new Builder();
     const shops = new Storefronts();
@@ -240,7 +227,8 @@ export class HeroStreets {
         if (rand(seed, 40 + k) < 0.32) {
           const ac = trim, ac2 = ac.clone().multiplyScalar(0.8), aw = Math.min(uw - 0.4, 6);
           const top = topY - 0.57, A = [cx - dx * aw / 2, cz - dz * aw / 2], Bp = [cx + dx * aw / 2, cz + dz * aw / 2];
-          const out = 1.25, drop = 0.55;
+          const out = this.walls.projection({ ax: A[0], az: A[1], bx: Bp[0], bz: Bp[1] }, 1.25), drop = out * 0.44;
+          if (out < 0.4) continue;
           col.quad([A[0] + nx * 0.05, top, A[1] + nz * 0.05], [A[0] + nx * out, top - drop, A[1] + nz * out], [Bp[0] + nx * out, top - drop, Bp[1] + nz * out], [Bp[0] + nx * 0.05, top, Bp[1] + nz * 0.05], ac);
           col.quad([Bp[0] + nx * 0.05, top, Bp[1] + nz * 0.05], [Bp[0] + nx * out, top - drop, Bp[1] + nz * out], [A[0] + nx * out, top - drop, A[1] + nz * out], [A[0] + nx * 0.05, top, A[1] + nz * 0.05], ac2);
           col.quad([A[0] + nx * out, top - drop, A[1] + nz * out], [A[0] + nx * out, top - drop - 0.22, A[1] + nz * out], [Bp[0] + nx * out, top - drop - 0.22, Bp[1] + nz * out], [Bp[0] + nx * out, top - drop, Bp[1] + nz * out], ac2); // the valance
@@ -288,15 +276,15 @@ export class HeroStreets {
     for (let s = 20; s < L - 15; s += 24) {
       const d = wallAt(s, -1);
       if (d < hw + 4) continue; // (not where the pavement is narrow)
-      const p = off(s, -(hw + 1.6)), y = t.height(p.x, p.z) + 0.15;
-      if (inSideStreet(p.x, p.z, 1.5)) continue;
+      const p = off(s, -(hw + 1.6)), y = t.height(p.x, p.z);
+      if (this.lanes.contains(p.x, p.z, false, 1.05)) continue;
       const box = (b: Builder) => b.box(p.x, y + 0.3, p.z, p.dx, p.dz, 0.9, 0.32, 0.45, brick, brickTop);
       box(col); box(solid);
       col.add(OCT, place(p.x, y + 0.85, p.z, 0.75, 0.6, 0.38, Math.atan2(p.dx, p.dz)), shrub);
     }
     for (let s = 35; s < L - 15; s += 48) for (const side of [-1, 1]) {
-      const p = off(s + (side > 0 ? 20 : 0), side * (hw + 0.55)), y = t.height(p.x, p.z) + 0.15;
-      if (inSideStreet(p.x, p.z)) continue;
+      const p = off(s + (side > 0 ? 20 : 0), side * (hw + 0.55)), y = t.height(p.x, p.z);
+      if (this.lanes.contains(p.x, p.z, false, 0.35)) continue;
       col.add(CYL[1], place(p.x, y + 0.5, p.z, 0.035, 1.0, 0.035), iron);
       col.add(CYL[1], place(p.x - side * p.dz * 0.2, y + 0.75, p.z + side * p.dx * 0.2, 0.2, 0.55, 0.2), binGreen);
     }
@@ -309,8 +297,8 @@ export class HeroStreets {
       const fc = foot(mx, mz);
       if (fc.d > hw || fc.s < 5 || fc.s > L - 5) continue;
       for (const side of [-1, 1]) {
-        const p = off(fc.s - 1.5, side * (hw + 0.45)), y = t.height(p.x, p.z) + 0.15;
-        if (inSideStreet(p.x, p.z, 0.4)) continue;
+        const p = off(fc.s - 1.5, side * (hw + 0.45)), y = t.height(p.x, p.z);
+        if (this.lanes.contains(p.x, p.z, false, 0.25)) continue;
         col.add(CYL[1], place(p.x, y + 1.3, p.z, 0.035, 2.6, 0.035), iron);
         // facing the traffic coming up the street
         const rx = -p.dz * 0.3, rz = p.dx * 0.3, fx = p.x - p.dx * 0.05, fz = p.z - p.dz * 0.05;
@@ -323,7 +311,8 @@ export class HeroStreets {
     const PW = 512, PH = 112;
     for (const post of h.posts) {
       const fp = foot(post.x / 10, post.z / 10);
-      const x = post.x / 10, z = post.z / 10, y = t.height(x, z) + 0.15;
+      const x = post.x / 10, z = post.z / 10, y = t.height(x, z);
+      if (this.lanes.contains(x, z, false, 0.25)) continue;
       const l = Math.hypot(post.dx, post.dz) || 1, dx = post.dx / l, dz = post.dz / l, rx = -dz, rz = dx;
       col.add(CYL[1], place(x, y + 1.9, z, 0.05, 3.8, 0.05), C("#6d7378"));
       if (post.g) {

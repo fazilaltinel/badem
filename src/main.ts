@@ -403,14 +403,14 @@ async function main() {
   later.push(
     () => { signs = makeSigns(idx, ground); if (signs) { releaseAfterUpload(signs); scene.add(signs); } },
     () => {
-      heroes = idx.heroes?.length ? new HeroStreets(idx, ground, roads.profiles) : null;
+      heroes = idx.heroes?.length ? new HeroStreets(idx, ground, roads.lanes, streets) : null;
       if (heroes) { releaseAfterUpload(heroes.group); scene.add(heroes.group); heroGroup = heroes.group; g.addStatic(heroes.collision); }
     },
     () => {
-      const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles, light) : null;
+      const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles, light, roads.lanes) : null;
       if (parks) { releaseAfterUpload(parks.group); scene.add(parks.group); parkGroup = parks; g.addStatic(parks.collision); }
     },
-    () => { dressing = new Dressing(idx, roads.profiles, roads.lanes, facade, quality.tier, ground.height); scene.add(dressing.group); g.addStatic(dressing.collision); },
+    () => { dressing = new Dressing(idx, roads.profiles, roads.lanes, facade, quality.tier, walks, ground.height); scene.add(dressing.group); g.addStatic(dressing.collision); },
     () => {
       life = new Life(idx, roads.profiles, facade, quality.tier, `${import.meta.env.BASE_URL}models/badem.glb`, walks, terrain.height, (x, z) => {
         const inBox = x >= idx.box.x0 && x <= idx.box.x1 && z >= idx.box.z0 && z <= idx.box.z1;
@@ -519,6 +519,9 @@ renderer.setAnimationLoop(() => {
 
   // haze scales with height so the whole-city view stays clear, the streets keep their depth
   const camDist = camera.position.distanceTo(controls.target);
+  const focus = game?.active ? game.position : controls.target;
+  const radius = !game?.active && camDist > 460 ? 0 : Math.min(330, quality.tier.rLite * 0.35);
+  streetCells?.pavements.update(focus, radius, Math.min(2, quality.tier.budgetMs / 2));
   const fogT = scene.fog as THREE.Fog;
   const aerial = THREE.MathUtils.smoothstep(camDist, 70, 1800);
   const streetRange = Math.min(3500, 1500 + quality.tier.fogFar * 0.15);

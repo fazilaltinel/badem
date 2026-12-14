@@ -26,10 +26,11 @@ export class Path {
   }
 
   /** Signed distances from the centreline to the two painted edges at s. */
-  laneEdges(road: RoadProfile, s: number, out: THREE.Vector2) {
+  laneEdges(road: RoadProfile, s: number, out: THREE.Vector2, start = 0) {
     const i = this.seg(s), f = (s - this.along[i]) / (this.along[i + 1] - this.along[i] || 1);
-    return out.set(THREE.MathUtils.lerp(road.plo[i], road.plo[i + 1], f),
-      THREE.MathUtils.lerp(road.phi[i], road.phi[i + 1], f));
+    const j = start + i;
+    return out.set(THREE.MathUtils.lerp(road.plo[j], road.plo[j + 1], f),
+      THREE.MathUtils.lerp(road.phi[j], road.phi[j + 1], f));
   }
 
   /** Position at distance s (clamped) and the unit direction of travel toward increasing s. */

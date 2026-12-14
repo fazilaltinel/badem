@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import type { GroundLight } from "../engine/groundLight";
 import type { CityIndex, Terrain } from "./data";
+import type { Lanes } from "./lanes";
 import type { RoadProfile } from "./ground";
 import { Builder, rand, solidGeometry } from "./geom";
 import { CYL, OCT, place } from "./shapes";
@@ -12,9 +13,7 @@ import { drawFlag, drawPlate } from "./hero";
 import { Quads, tex } from "./atlas";
 import { displayBase, Storefronts } from "./storefront";
 import { akmBuilding, almanCesmesi, atmPavilion, bigFlagpole, boothWithBed, cicekPasaji, maksem, cisternEntrance, galatasarayGate, ibrahimPasaPalace, republicMonument, stAntoine, taksimMosque, tramStop, tunaliHilmiStatue, tunelLattice, waterTower } from "./monuments";
-import { carGeometry } from "../life/vehicles";
 import { bench } from "./bench";
-import { painted, shade } from "./instances";
 
 const C = (h: string) => new THREE.Color(h);
 const PARASOL = ["#f4f1e8", "#b3202a", "#2f5d8a", "#e8e2d0"].map((h) => new THREE.Color(h));
@@ -28,7 +27,7 @@ export class Parks {
   /** solid pieces (fence, kiosks, benches, statue, taxis) for Badem */
   readonly collision = new THREE.BufferGeometry();
 
-  constructor(idx: CityIndex, private t: Terrain, profiles: RoadProfile[], private light: GroundLight) {
+  constructor(idx: CityIndex, private t: Terrain, profiles: RoadProfile[], private light: GroundLight, private lanes: Lanes) {
     const solid = new Builder({ col: false, wall: false, pat: false }) // (collision only: positions);
     for (const pk of idx.parks ?? []) this.build(pk, idx, profiles, solid);
     this.shopWalls.clear();
@@ -192,7 +191,7 @@ export class Parks {
       for (const u of [-1.224, 1.224]) col.box(x + rx * u + dx * 1.1, y + 1.24, z + rz * u + dz * 1.1, rx, rz, 0.052, 1.24, 0.061, C("#583321"));
     }
 
-    // ---- the taxi rank: a booth with its sign, taxis waiting at the kerb
+    // ---- the taxi booth. Dressing assigns taxis to checked parking spaces.
     if (pk.taxi) {
       const x = pk.taxi.x / 10, z = pk.taxi.z / 10, y = t.height(x, z) + 0.05;
       both((b) => b.box(x, y + 1.2, z, 1, 0, 1.1, 1.2, 0.9, C("#e9e4d8"), C("#f2c400")));
@@ -205,18 +204,6 @@ export class Parks {
         col.box(x + s * 1.106, y + 1.5, z, 1, 0, 0.016, 0.45, 0.576, C("#354954"));
         col.box(x + s * 0.273, y + 1.5, z + 0.93, 1, 0, 0.019, 0.45, 0.017, IRON);
       }
-      const tm = new THREE.InstancedMesh(carGeometry(false, true), painted, Math.max(1, pk.taxi.cars.length / 3));
-      const shadows = shade(this.group, tm.count);
-      const m = new THREE.Matrix4(), q = new THREE.Quaternion();
-      for (let i = 0; i < pk.taxi.cars.length; i += 3) {
-        const cx = pk.taxi.cars[i] / 10, cz = pk.taxi.cars[i + 1] / 10, yw = pk.taxi.cars[i + 2] / 100;
-        tm.setMatrixAt(i / 3, m.compose(new THREE.Vector3(cx, t.height(cx, cz) + 0.14, cz), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yw), new THREE.Vector3(1, 1, 1)));
-        tm.setColorAt(i / 3, C("#f2c400"));
-        shadows.setMatrixAt(shadows.count++, m.multiply(place(0, 0.016, 0, 1.31, 1, 2.88)));
-        solid.box(cx, t.height(cx, cz) + 0.75, cz, Math.cos(yw), -Math.sin(yw), 0.88, 0.62, 2.15, C("#f2c400"));
-      }
-      tm.castShadow = true;
-      this.group.add(tm);
     }
 
     // ---- Mapped shop rows, café terraces and bazaar stands
@@ -401,7 +388,8 @@ export class Parks {
           const side = k % 2 ? 1 : -1, off = p.hw + 0.55;
           const x = ax + dx * s + nx * side * off, z = az + dz * s + nz * side * off;
           if (!inPark(x, z) || wet(x, z) || wet(x + nx * side * 0.8, z + nz * side * 0.8)) continue;
-          const y = t.height(x, z) + 0.05, fx = -nx * side, fz = -nz * side; // (facing the path)
+          if (this.lanes.contains(x, z, false, 0.9)) continue;
+          const y = t.height(x, z), fx = -nx * side, fz = -nz * side; // (facing the path)
           const kind = k % 7;
           if (kind === 0 || kind === 3 || kind === 5) {
             // a bench: green slats on two cast-iron sides, facing the path
@@ -437,6 +425,7 @@ export class Parks {
       let idxp = 0;
       for (const post of posts) {
         const x = post.x / 10, z = post.z / 10, y = t.height(x, z) + 0.05;
+        if (this.lanes.contains(x, z, false, 0.25)) continue;
         const b = THREE.MathUtils.degToRad(post.bearing), dx = Math.sin(b), dz = -Math.cos(b), rx = -dz, rz = dx; // (d: the way read; r: to the right)
         both((bb) => bb.add(CYL[1], place(x, y + 1.9, z, 0.05, 3.8, 0.05), C("#3a3d40")));
         post.plates.forEach((_, k) => {

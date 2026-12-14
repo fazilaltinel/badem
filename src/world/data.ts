@@ -26,7 +26,7 @@ export interface CityIndex {
   ground: { w: number; h: number; res: number };
   coast: number[][];
   /** k: 1 on a hero street whose right-hand lane is for parking; h: 1 on any hero street */
-  roads: { c: number; w: number; b: number; l: number; o?: number; n?: number; k?: number; h?: number; y?: number[]; q?: number[]; f?: number; ra?: [number, number, number]; p: number[] }[];
+  roads: { c: number; w: number; b: number; l: number; o?: number; n?: number; k?: number; h?: number; y?: number[]; q?: number[]; f?: number; ra?: [number, number, number]; p: number[]; section?: string }[];
   crossings?: number[][];
   /** tunnel mouths: x, z (dm), direction into the tunnel ×100, width (dm) */
   portals?: number[][];

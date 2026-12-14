@@ -5,6 +5,7 @@ import type { BuildingRec, CityIndex } from "../world/data";
 import { pointIn } from "../world/footprint";
 import type { RoadProfile } from "../world/ground";
 import type { Lanes } from "../world/lanes";
+import { edge, sectionNormals } from "../world/sections";
 import { KIND, STYLE } from "../world/styles";
 import { ROAD, type Streets } from "../world/streets";
 import { Path } from "./path";
@@ -105,9 +106,18 @@ export class WalkSpace {
       if (prof.total <= 12 || !(street || prof.c === ROAD.ped || prof.c === ROAD.steps)) continue;
       // Bridge pavements are mapped separately. Never put a walker outside a deck.
       if (street && prof.bridge) continue;
-      const path = Path.fromProfile(prof);
-      const edge = prof.hw + (prof.hero ? 1.4 : 0.85);
-      for (const side of street ? [-edge, edge] : [0]) {
+      const normals = street && prof.section && !prof.hero ? sectionNormals(prof) : null;
+      const offset = normals ? 0.85 : prof.hw + (prof.hero ? 1.4 : 0.85);
+      for (const side of street ? [-offset, offset] : [0]) {
+        let path = Path.fromProfile(prof);
+        if (normals) {
+          // On a tapered street measure the walk from the kerb, so a narrow
+          // section can still have a path between the parked cars and the wall.
+          path = new Path(path.pts.map((pt, i) => {
+            const d = Math.sign(side) * edge(prof, i, side);
+            return pt.set(pt.x + normals[i][0] * d, pt.y, pt.z + normals[i][1] * d);
+          }));
+        }
         let start = -1;
         const finish = (end: number) => {
           if (start >= 0 && end - start >= 8) this.runs.push({ prof, path, side, start, length: end - start });

@@ -9,6 +9,9 @@ import type { Lanes } from "../world/lanes";
 import { bench } from "../world/bench";
 import { Builder } from "../world/geom";
 import { CYL, OCT, place } from "../world/shapes";
+import type { WalkSpace } from "./walks";
+import { edge } from "../world/sections";
+import { rankSpaces } from "./parking";
 import { Path, rnd } from "./path";
 import { carGeometry, distantVehicle } from "./vehicles";
 import { batch, painted, shade, upload } from "../world/instances";
@@ -115,7 +118,7 @@ const SOLID: Partial<Record<Kind, [number, number, number, number][]>> = {
 const RANGE: Record<Kind, number> = { lamp: 650, bollard: 180, bench: 260, bin: 200, shelter: 450, kiosk: 450, tea: 300, car: 450 };
 const TIER_RANGE: Record<Tier["name"], number> = { lowest: 0.4, low: 0.55, medium: 0.75, high: 1, ultra: 1.35 };
 
-interface Set { kind: Kind; mesh: THREE.InstancedMesh; far?: THREE.InstancedMesh; items: number[]; colors?: THREE.Color[]; cidx?: number[]; pitch?: number[] } // items: x, y, z, yaw
+interface Set { kind: Kind; mesh: THREE.InstancedMesh; taxi?: THREE.InstancedMesh; far?: THREE.InstancedMesh; items: number[]; colors?: THREE.Color[]; cidx?: number[]; pitch?: number[] } // items: x, y, z, yaw
 
 export class Dressing {
   readonly group = new THREE.Group();
@@ -135,7 +138,7 @@ export class Dressing {
   private one = new THREE.Vector3(1, 1, 1);
   private up = new THREE.Vector3(0, 1, 0);
 
-  constructor(idx: CityIndex, profiles: RoadProfile[], roads: Lanes, material: THREE.Material, tier: Tier, ground?: (x: number, z: number) => number) {
+  constructor(idx: CityIndex, profiles: RoadProfile[], roads: Lanes, material: THREE.Material, tier: Tier, space: WalkSpace, ground?: (x: number, z: number) => number) {
     const r = rnd(4242);
     const items: Record<Kind, number[]> = { lamp: [], bollard: [], bench: [], bin: [], shelter: [], kiosk: [], tea: [], car: [] };
     this.occupied = (x, z, rad) => (["bench", "bin", "shelter", "kiosk", "tea", "lamp"] as Kind[]).some((k) => {
@@ -197,7 +200,13 @@ export class Dressing {
       path.sample(s, P, D);
       const len = Math.hypot(D.x, D.z) || 1;
       const nx = -D.z / len, nz = D.x / len; // right-hand normal
+      if (current?.section && k !== "car") {
+        const i = path.seg(s), side = Math.sign(off);
+        const u = (s - path.along[i]) / (path.along[i + 1] - path.along[i] || 1);
+        off += side * (edge(current, i, side) * (1 - u) + edge(current, i + 1, side) * u - current.hw);
+      }
       const x = P.x + nx * off, z = P.z + nz * off;
+      if (k !== "car" && !space.clear(x, P.y, z, current?.bridge, k !== "bollard" && k !== "lamp")) return false;
       if (xing.has(ck(x, z))) return false;
       if ((k === "kiosk" || k === "tea") && quiet(x, z)) return false;
       if (k !== "car" && onRoad(x, z, k === "lamp" || k === "bollard" ? 0.25 : 0.5)) return false;
@@ -242,7 +251,7 @@ export class Dressing {
       if ((main || street) && L > 30 && (busyHere ? r() < 0.55 : r() < 0.18)) {
         // a run of bollards keeping cars off the pavement
         const side = r() < 0.5 ? 1 : -1, s0 = 8 + r() * Math.max(1, L - 30), n = 6 + Math.floor(r() * 12);
-        for (let k = 0; k < n && s0 + k * 1.7 < L - 6; k++) put("bollard", path, s0 + k * 1.7, side * (pr.hw + 0.25));
+        for (let k = 0; k < n && s0 + k * 1.7 < L - 6; k++) put("bollard", path, s0 + k * 1.7, side * (pr.hw + 0.46));
       }
       if (ped && pr.hw >= 1.2) {
         for (let s = 10 + r() * 20; s < L - 8; s += 28 + r() * 30) {
@@ -251,9 +260,9 @@ export class Dressing {
         }
       }
       if (main && L > 120) for (let s = 60 + r() * 100; s < L - 40; s += 320 + r() * 200) {
-        if (put("shelter", path, s, pr.hw + 1.3)) put("bin", path, s + 2.6, pr.hw + 0.5);
+        if (put("shelter", path, s, pr.hw + 1.3)) put("bin", path, s + 2.6, pr.hw + 0.6);
       }
-      if ((main || street) && !main && L > 25) for (let s = 15 + r() * 40; s < L - 10; s += 70 + r() * 60) put("bin", path, s, (r() < 0.5 ? 1 : -1) * (pr.hw + 0.4));
+      if ((main || street) && !main && L > 25) for (let s = 15 + r() * 40; s < L - 10; s += 70 + r() * 60) put("bin", path, s, (r() < 0.5 ? 1 : -1) * (pr.hw + 0.6));
       // Keep both ends inside the local lane band, including on narrowing streets.
       const lanes = laneCount(pr);
       if (pr.park && pr.oneway && lanes > 1) {
@@ -300,6 +309,19 @@ export class Dressing {
       for (let k = 0; k < n; k++) put("tea", path, Math.max(2, Math.min(path.length - 2, s0 - 4 + (k >> 1) * 1.9)), side * (best.pr.hw - 0.8 - (k & 1) * 1.6));
     }
 
+    // Rank positions describe the intended queue. Use the nearest checked
+    // spaces along that street instead of adding a second row across a junction.
+    for (const { taxi } of idx.parks ?? []) if (taxi?.cars.length) {
+      for (const i of rankSpaces(taxi, items.car)) {
+        carCol[i] = 0;
+        const yaw = i * 4 + 3;
+        if (Math.cos(items.car[yaw] - taxi.cars[2] / 100) < 0) {
+          items.car[yaw] += Math.PI;
+          carPitch[i] *= -1;
+        }
+      }
+    }
+
     // instanced sets
     const geos: Record<Kind, () => THREE.BufferGeometry> = { lamp: lampGeometry, bollard: bollardGeometry, bench: benchGeometry, bin: binGeometry, shelter: shelterGeometry, kiosk: kioskGeometry, tea: teaGeometry, car: carGeometry };
     for (const k of Object.keys(items) as Kind[]) {
@@ -312,6 +334,8 @@ export class Dressing {
       mesh.count = 0;
       const set: Set = { kind: k, mesh, items: items[k] };
       if (k === "car") {
+        const taxis = carCol.filter(c => c === 0).length;
+        if (taxis) set.taxi = batch(this.group, carGeometry(false, true), taxis);
         set.colors = CAR_COLORS; set.cidx = carCol; set.pitch = carPitch;
         set.far = batch(this.group, distantVehicle(false), n);
       }
@@ -363,11 +387,13 @@ export class Dressing {
       const it = set.items;
       set.mesh.count = 0;
       if (set.far) set.far.count = 0;
+      if (set.taxi) set.taxi.count = 0;
       if (height < R) for (let i = 0; i < it.length; i += 4) {
         const dx = it[i] - at.x, dz = it[i + 2] - at.z;
         const d2 = dx * dx + dz * dz;
         if (d2 > R2) continue;
-        const mesh = set.far && d2 + height * height > (100 + 60 * this.scale) ** 2 ? set.far : set.mesh;
+        const near = set.taxi && set.cidx![i / 4] === 0 ? set.taxi : set.mesh;
+        const mesh = set.far && d2 + height * height > (100 + 60 * this.scale) ** 2 ? set.far : near;
         const n = mesh.count++;
         this.p.set(it[i], it[i + 1], it[i + 2]);
         if (set.pitch) this.q.setFromEuler(this.e.set(set.pitch[i / 4], it[i + 3], 0, "YXZ"));
@@ -383,6 +409,7 @@ export class Dressing {
       }
       upload(set.mesh);
       if (set.far) upload(set.far);
+      if (set.taxi) upload(set.taxi);
     }
     upload(this.shadows);
   }

@@ -4,7 +4,7 @@ import type { CityIndex } from "./data";
 export const ROAD = { main: 0, street: 1, service: 2, ped: 3, steps: 4, tram: 5, rail: 6 } as const;
 const CELL = 24;
 
-interface Seg { ax: number; az: number; bx: number; bz: number; hw: number; c: number }
+interface Seg { ax: number; az: number; bx: number; bz: number; hw: number; c: number; section?: string; start: number; count: number }
 
 // The mapped shop rows and tile footprints share directed edges in decimetres.
 function shopWalls(idx: CityIndex) {
@@ -27,8 +27,12 @@ export class Streets {
     this.terrain = idx.terrain;
     for (const r of idx.roads) {
       if (r.c === ROAD.rail || r.c === ROAD.tram) continue;
+      const section = r.section && atob(r.section);
+      let start = 0;
       for (let i = 2; i < r.p.length; i += 2) {
-        const s: Seg = { ax: r.p[i - 2] / 10, az: r.p[i - 1] / 10, bx: r.p[i] / 10, bz: r.p[i + 1] / 10, hw: r.w / 20, c: r.c };
+        const s: Seg = { ax: r.p[i - 2] / 10, az: r.p[i - 1] / 10, bx: r.p[i] / 10, bz: r.p[i + 1] / 10, hw: r.w / 20, c: r.c, section, start, count: 0 };
+        s.count = Math.max(1, Math.ceil(Math.hypot(s.bx - s.ax, s.bz - s.az) / 6));
+        start += s.count;
         const x0 = Math.floor(Math.min(s.ax, s.bx) / CELL), x1 = Math.floor(Math.max(s.ax, s.bx) / CELL);
         const z0 = Math.floor(Math.min(s.az, s.bz) / CELL), z1 = Math.floor(Math.max(s.az, s.bz) / CELL);
         for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
@@ -58,7 +62,30 @@ export class Streets {
     sample(ax - x0, dx);
     sample(az - z0, dz);
     sample(ax - x0 + az - z0, dx + dz);
-    return Math.max(base, high + 0.16);
+    return Math.max(base, high + 0.27);
+  }
+
+  /** Keep projecting shop shades, balconies and bay windows inside the kerb.
+   * Sample along the actual frontage, including the ends beside side streets. */
+  projection(e: { ax: number; az: number; bx: number; bz: number }, depth: number) {
+    const n = Math.ceil(Math.hypot(e.bx - e.ax, e.bz - e.az) / 2) || 1;
+    for (let i = 0; i <= n && depth > 0; i++) {
+      const px = e.ax + (e.bx - e.ax) * i / n, pz = e.az + (e.bz - e.az) * i / n;
+      const cx = Math.floor(px / CELL), cz = Math.floor(pz / CELL);
+      for (let x = cx - 1; x <= cx + 1; x++) for (let z = cz - 1; z <= cz + 1; z++) {
+        for (const s of this.grid.get(this.key(x, z)) ?? []) {
+          if (!s.section) continue;
+          const dx = s.bx - s.ax, dz = s.bz - s.az, ax = px - s.ax, az = pz - s.az;
+          const u = Math.max(0, Math.min(1, (ax * dx + az * dz) / (dx * dx + dz * dz || 1)));
+          const d = Math.hypot(ax - dx * u, az - dz * u);
+          const j = u * s.count, k = Math.min(s.count - 1, Math.floor(j)), f = j - k;
+          const at = (s.start + k) * 4 + Number(dx * az > dz * ax);
+          const edge = (s.section.charCodeAt(at) * (1 - f) + s.section.charCodeAt(at + 4) * f) / 10;
+          depth = Math.min(depth, d - edge - 0.15);
+        }
+      }
+    }
+    return Math.max(0, depth);
   }
 
   /** Street class the wall a→b faces (outward normal side), or -1. */

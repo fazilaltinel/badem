@@ -6,9 +6,10 @@ import type * as R from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import type { Terrain } from "../world/data";
 import type { Mover } from "../life/mover";
+import { STREET_PATCH as PATCH, type Pavements } from "../world/pavements";
 
 type RAPIER = typeof R;
-const PATCH = 250, CELL = 2, SEA_BED = -4;
+const CELL = 2, SEA_BED = -4;
 
 export interface Hit { toi: number; point: THREE.Vector3; normal: THREE.Vector3 }
 
@@ -24,7 +25,8 @@ export class Physics {
   private colliderMover = new Map<number, Mover>();          // collider handle → mover
 
   private constructor(private R: RAPIER, private terrain: Terrain, private isLand: (x: number, z: number) => boolean,
-    private tileGeometry: (key: string) => THREE.BufferGeometry | null, private tileSize: number, readonly radius: number) {
+    private tileGeometry: (key: string) => THREE.BufferGeometry | null, private tileSize: number, readonly radius: number,
+    private pavement: Pavements["collision"]) {
     this.world = new R.World({ x: 0, y: 0, z: 0 });
     this.cc = this.world.createCharacterController(0.015);
     this.cc.setUp({ x: 0, y: 1, z: 0 });
@@ -37,10 +39,10 @@ export class Physics {
   }
 
   static async create(terrain: Terrain, isLand: (x: number, z: number) => boolean, tileGeometry: (key: string) => THREE.BufferGeometry | null,
-    tileSize: number, roads: THREE.BufferGeometry, statics: THREE.BufferGeometry[], radius: number): Promise<Physics> {
+    tileSize: number, roads: THREE.BufferGeometry, statics: THREE.BufferGeometry[], radius: number, pavement: Pavements["collision"]): Promise<Physics> {
     const R = await import("@dimforge/rapier3d-compat");
     await R.init();
-    const p = new Physics(R, terrain, isLand, tileGeometry, tileSize, radius);
+    const p = new Physics(R, terrain, isLand, tileGeometry, tileSize, radius, pavement);
     for (const g of statics) p.addStatic(g);
     // streets are drawn a little above the terrain: walk on them, not under them
     // (counted first, then copied into one compact array per patch)
@@ -96,11 +98,12 @@ export class Physics {
     // append the street ribbons of this patch
     const road = this.roadTris.get(`t${px}_${pz}`) ?? new Float32Array(0);
     const nv = n * n;
-    const verts = new Float32Array(v.length + road.length);
-    verts.set(v); verts.set(road, v.length);
-    const all = new Uint32Array(idx.length + road.length / 3);
+    const walk = this.pavement(px, pz);
+    const verts = new Float32Array(v.length + road.length + walk.length);
+    verts.set(v); verts.set(road, v.length); verts.set(walk, v.length + road.length);
+    const all = new Uint32Array(idx.length + (road.length + walk.length) / 3);
     all.set(idx);
-    for (let i = 0; i < road.length / 3; i++) all[idx.length + i] = nv + i;
+    for (let i = 0; i < (road.length + walk.length) / 3; i++) all[idx.length + i] = nv + i;
     const desc = this.R.ColliderDesc.trimesh(verts, all);
     return desc ? this.world.createCollider(desc) : null;
   }

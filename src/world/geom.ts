@@ -83,14 +83,14 @@ export class Builder {
   }
 
   /** The same two triangles with a surface kind and metre coordinates in aPat.xyz. */
-  paving(a: V3, b: V3, c: V3, d: V3, color: THREE.Color, kind: number, u: number, v: number, end: number, across: number) {
-    const A = [kind, u, v, 0], C = [kind, end, across, 0];
+  paving(a: V3, b: V3, c: V3, d: V3, color: THREE.Color, kind: number, u: number, v: number, end: number, across: number, farAcross = across, farV = v) {
+    const A = [kind, u, v, 0], C = [kind, end, farAcross, 0];
     this.push(a, color, NO_WALL, A);
     this.push(b, color, NO_WALL, [kind, u, across, 0]);
     this.push(c, color, NO_WALL, C);
     this.push(a, color, NO_WALL, A);
     this.push(c, color, NO_WALL, C);
-    this.push(d, color, NO_WALL, [kind, end, v, 0]);
+    this.push(d, color, NO_WALL, [kind, end, farV, 0]);
   }
 
   /** Triangle whose winding is fixed so its normal points away from `inside`. */

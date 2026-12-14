@@ -13,6 +13,9 @@ import { buildCrossings, buildPortals, buildRoads, buildTrees, ROAD_CLASS } from
 import { buildTerrain, sample } from "./terrain";
 import { buildOuter } from "./outer";
 import { covers, fitPlan, modelPlan } from "./landmarks";
+import { fitStreets } from "./clearance";
+import { terrainOf } from "../src/world/data";
+import { Lanes } from "../src/world/lanes";
 
 const TILE = 250;
 const GROUND_RES = 3;
@@ -1120,7 +1123,7 @@ const index = {
     ...(heroRoads.has(r) && (city.heroes ?? []).some((h) => h.park && h.name === r.name) ? { k: 1 } : {}),
     ...(deckY.has(r) ? { y: deckY.get(r)!.map(dm) } : {}),
     ...(clearY.has(r) ? { q: clearY.get(r)!.map(dm), ...(footbridges.has(r) ? { f: 1 } : {}) } : {}),
-    ...(ramps.has(r) ? { ra: [dm(ramps.get(r)!.a), dm(ramps.get(r)!.b), dm(ramps.get(r)!.span)] } : {}),
+    ...(ramps.has(r) ? { ra: [dm(ramps.get(r)!.a), dm(ramps.get(r)!.b), dm(ramps.get(r)!.span)] as [number, number, number] } : {}),
   })),
   crossings: buildCrossings(proj, osm.streets, inner).map((l) => l.flatMap(([x, z]) => [dm(x), dm(z)])),
   bazaar: { streets: bazaarStreets },
@@ -1140,6 +1143,10 @@ const index = {
   piers,
   hotspots: city.hotspots.map((h) => ({ ...h, pos: project(proj, h.lat, h.lon) })),
 };
+const profiles = fitStreets(index, terrainOf(index.terrain, Float32Array.from(tq, v => v / 10)), buildings, roads);
+const lanes = new Lanes(profiles);
+index.trees = trees.filter(([x, z]) => !lanes.contains(dm(x) / 10, dm(z) / 10, false, 0.25)).flatMap(([x, z, k]) => [dm(x), dm(z), k]);
+console.log(`streets: ${profiles.filter(p => p.section).length} fitted, ${profiles.filter(p => p.c < 2 && p.hasPinch).length} with a traffic restriction`);
 writeFileSync(`${out}/index.json`, JSON.stringify(index));
 
 const counts = Object.entries(STYLE).map(([k, v]) => `${k} ${buildings.filter((b) => b.style === v).length}`).join(", ");

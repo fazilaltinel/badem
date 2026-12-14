@@ -1,6 +1,8 @@
 // Terrain (draped ground texture, water cut out by alpha), sea, quay walls, streets and trees.
 import * as THREE from "three";
 import { Lanes } from "./lanes";
+import { edge, fitLanes, sectionNormals } from "./sections";
+import { Pavements, pavementLift } from "./pavements";
 import type { GroundLight } from "../engine/groundLight";
 import { dataUrl, type CityIndex, type Terrain } from "./data";
 import { Builder, rand, releaseAfterUpload, solidGeometry } from "./geom";
@@ -107,6 +109,10 @@ export interface RoadProfile {
   cover?: number[];       // a tram track: the lift of the street surface it is laid in, per point (-1: none, its own bed)
   plo: number[];          // the band the lane lines are laid in, per point (tapered, blended at joins)
   phi: number[];
+  section?: Uint8Array;
+  hasPinch?: boolean;
+  startNormal?: number[];
+  endNormal?: number[];
 }
 
 /** A street's centreline resampled to follow the hills, with the height it is drawn at (bridges arch). */
@@ -227,9 +233,10 @@ function zebras(b: Builder, idx: CityIndex, t: Terrain) {
 
 /** The streets, laid in square cells as they are needed (see makeRoads). */
 /** The street surfaces Badem walks on, and the bridge decks. */
-export interface RoadSolids { bridges: THREE.BufferGeometry; collision: THREE.BufferGeometry }
+export interface RoadSolids { bridges: THREE.BufferGeometry; collision: THREE.BufferGeometry; pavement: Pavements["collision"] }
 
 export interface StreetCells {
+  pavements: Pavements;
   /** builds the cells nearest p, for at most budgetMs */
   update(p: THREE.Vector3, budgetMs: number): void;
   /** whether every cell within r of p is built */
@@ -243,26 +250,32 @@ export interface StreetCells {
  * markings, rails and kerbs, is laid cell by cell (CELL metres square) as the camera nears, nearest first,
  * a few milliseconds a frame; the first cells come before the city shows.
  */
-export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mesh: THREE.Group; profiles: RoadProfile[]; lanes: Lanes; solids: () => RoadSolids; cells: StreetCells } {
-  DRAPE = t;
+export function streetProfiles(idx: Pick<CityIndex, "roads">, t: Terrain) {
   const profiles = idx.roads.map((r) => roadProfile(r, t));
   taperJoins(profiles);
   freeWidths(profiles);
   clearOverlaps(profiles);
   blendLaneBands(profiles);
+  idx.roads.forEach((r, i) => {
+    if (!r.section) return;
+    const data = atob(r.section), p = profiles[i];
+    if (data.length !== p.pts.length * 4) throw new Error("Street section length mismatch");
+    p.section = new Uint8Array(data.length);
+    for (let j = 0; j < data.length; j++) p.section[j] = data.charCodeAt(j);
+    fitLanes(p);
+  });
+  return profiles;
+}
+
+export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mesh: THREE.Group; profiles: RoadProfile[]; lanes: Lanes; solids: () => RoadSolids; cells: StreetCells } {
+  DRAPE = t;
+  const profiles = streetProfiles(idx, t);
   const lanes = new Lanes(profiles);
   meetRoads(profiles, lanes, t);
   tramsOnTop(profiles, t);
   // each point's sideways direction along its street
-  const sidesOf = (pts: [number, number][]) => pts.map((p, i) => {
-    const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)];
-    let dx = c[0] - a[0], dz = c[1] - a[1];
-    const l = Math.hypot(dx, dz) || 1;
-    dx /= l; dz /= l;
-    return [-dz, dx];
-  });
   const sideCache = new Map<number, number[][]>();
-  const sides = (ri: number) => sideCache.get(ri) ?? (sideCache.set(ri, sidesOf(profiles[ri].pts)), sideCache.get(ri)!);
+  const sides = (ri: number) => sideCache.get(ri) ?? (sideCache.set(ri, sectionNormals(profiles[ri])), sideCache.get(ri)!);
 
   /** One stretch of a street (point i-1 to i of street ri), into whichever builders are given. */
   const emit = (ri: number, i: number, b: Builder | null, coll: Builder | null, decks: Builder | null) => {
@@ -278,6 +291,8 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mes
     let ya = ys[i - 1], yb = ys[i];
     const L = (x: number, z: number, nx: number, nz: number, s: number, y: number): THREE.Vector3Tuple => [x + nx * s, y, z + nz * s];
     const ha = hw * wf[i - 1], hb = hw * wf[i];
+    const la = edge(prof, i - 1, -1), lb = edge(prof, i, -1), ra0 = edge(prof, i - 1, 1), rb0 = edge(prof, i, 1);
+    if (la + lb + ra0 + rb0 === 0) return;
     // a tram track laid in a street or square: no bed of its own, only the rails set in that paving
     const inStreet = !!prof.cover && prof.cover[i - 1] >= 0 && prof.cover[i] >= 0;
     // the surface follows the ground across its width too (a level ribbon would float on one side of a hill
@@ -286,8 +301,9 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mes
     const segL = Math.hypot(bx - ax, bz - az);
     const nA = r.b ? 1 : Math.max(1, Math.ceil(segL / 4.5)), nC = r.b ? 1 : Math.max(1, Math.ceil((ha + hb) / 4.5));
     const P = (fa: number, fc: number, dy = 0): THREE.Vector3Tuple => {
-      const nx = nax + (nbx - nax) * fa, nz = naz + (nbz - naz) * fa, h = (ha + (hb - ha) * fa) * (fc * 2 - 1);
-      const x = ax + (bx - ax) * fa + nx * h, z = az + (bz - az) * fa + nz * h;
+      const a = (ra0 + la) * fc - la, c = (rb0 + lb) * fc - lb;
+      const x = (ax + nax * a) * (1 - fa) + (bx + nbx * c) * fa;
+      const z = (az + naz * a) * (1 - fa) + (bz + nbz * c) * fa;
       const h0 = prof.lift ? liftAt(prof, i, fa) : lift;
       return [x, (r.b ? ya + (yb - ya) * fa : t.height(x, z) + h0) + dy, z];
     };
@@ -303,10 +319,11 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mes
       if (!r.b && coll) for (const s of [-1, 1]) {
         const RAMP = 0.8;
         const ox = (x: number, nx: number, w: number) => x + nx * s * w;
-        const ga = t.height(ox(ax, nax, ha + RAMP), ox(az, naz, ha + RAMP)) - 0.02, gb = t.height(ox(bx, nbx, hb + RAMP), ox(bz, nbz, hb + RAMP)) - 0.02;
+        const wa = (s > 0 ? ra0 : la) + RAMP, wb = (s > 0 ? rb0 : lb) + RAMP;
+        const ga = t.height(ox(ax, nax, wa), ox(az, naz, wa)) - 0.02, gb = t.height(ox(bx, nbx, wb), ox(bz, nbz, wb)) - 0.02;
         const a0 = P(0, s > 0 ? 1 : 0), b0 = P(1, s > 0 ? 1 : 0);
-        const a1: THREE.Vector3Tuple = [ox(ax, nax, ha + RAMP), Math.min(ga, a0[1]), ox(az, naz, ha + RAMP)];
-        const b1: THREE.Vector3Tuple = [ox(bx, nbx, hb + RAMP), Math.min(gb, b0[1]), ox(bz, nbz, hb + RAMP)];
+        const a1: THREE.Vector3Tuple = [ox(ax, nax, wa), Math.min(ga, a0[1]), ox(az, naz, wa)];
+        const b1: THREE.Vector3Tuple = [ox(bx, nbx, wb), Math.min(gb, b0[1]), ox(bz, nbz, wb)];
         coll.quad(a0, b0, b1, a1, col);
       }
     }
@@ -396,7 +413,9 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mes
     if (!b.empty) add(b.build({ wall: false, pat3: true, normals: false }), mat); // (the paving shader reads aPat.xyz only)
     if (!paint.empty) add(paint.build({ wall: false, pat: false, normals: false }), paintMat);
   };
+  const pavements = new Pavements(profiles, t, m, mat, sides, ROAD_LIFT);
   const cells: StreetCells = {
+    pavements,
     update(p, budgetMs) {
       if (!pending.size) return;
       const t0 = performance.now();
@@ -416,7 +435,7 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mes
     if (made) return made;
     const decks = new Builder({ col: false, wall: false, pat: false }), coll = new Builder({ col: false, wall: false, pat: false });
     for (let ri = 0; ri < idx.roads.length; ri++) for (let i = 1; i < profiles[ri].pts.length; i++) emit(ri, i, null, coll, decks);
-    return (made = { bridges: solidGeometry(decks), collision: solidGeometry(coll) });
+    return (made = { bridges: solidGeometry(decks), collision: solidGeometry(coll), pavement: pavements.collision });
   };
   return { mesh: m, profiles, lanes, solids, cells };
 }
@@ -528,7 +547,18 @@ vec3 paving(float kind, vec2 uv, float px) {
   vec2 uv = vPave.yz;
   float px = length(fwidth(uv));
   float grain = texture2D(uGrain, uv * 0.39).r - 0.5;
-  if (vPave.x > 0.5) {
+  if (vPave.x > 2.5 && (vPave.x > 3.5 || uv.y < 0.19)) {
+    // Continuous kerbstone joints along the cap and face. A narrow dark gutter
+    // and a worn lip keep the step readable even with shadows disabled.
+    float aa = max(0.001, px * 0.55);
+    float joint = 1.0 - smoothstep(0.004-aa, 0.004+aa, abs(fract(uv.x + 0.5)-0.5));
+    float fade = 1.0 - smoothstep(0.012, 0.11, px);
+    float shade = 1.0;
+    if (vPave.x < 3.5) shade += 0.14 + 0.22 * (1.0 - smoothstep(0.0, 0.025, uv.y)) - 0.36 * smoothstep(0.177, 0.19, uv.y);
+    else if (vPave.x > 4.5) shade -= 0.38 * smoothstep(0.0, 0.16, uv.y);
+    else shade -= 0.25 * (1.0 - smoothstep(0.06, 0.14, uv.y));
+    diffuseColor.rgb *= mix(1.0, shade - 0.4 * joint + grain * 0.14, fade);
+  } else if (vPave.x > 0.5) {
     float range = vPave.x < 1.5 ? 0.074 : 0.24;
     float fade = 1.0 - smoothstep(0.018, range, px);
     if (fade > 0.0) diffuseColor.rgb *= mix(vec3(1.0), paving(vPave.x, uv, px), fade);
@@ -597,6 +627,14 @@ function taperJoins(profiles: RoadProfile[]) {
       const simple = hits.size === 1 && cont && cont.atEnd; // two ways end to end: a plain continuation
       if (cont) {
         const B = profiles[cont.k];
+        // Two roads meeting on a bend must end on the same cross-section.
+        // Independent normals leave a wedge of bare terrain between ribbons.
+        if (A.c <= 2 && !A.bridge && !B.bridge && cont.atEnd && hits.get(cont.k)!.d < 0.01) {
+          const [dx, dz] = dirAt(B, cont.i);
+          const sign = start === (cont.i === 0) ? -1 : 1;
+          const x = adx + sign * dx, z = adz + sign * dz, len = Math.hypot(x, z);
+          if (len > 1.8) A[start ? "startNormal" : "endNormal"] = [-z / len, x / len];
+        }
         if (simple && Math.abs(B.hw - A.hw) > 0.3) taper(A, start, (A.hw + B.hw) / 2, L);
         else if (!simple && B.hw < A.hw - 0.3) taper(A, start, B.hw, L);
       }
@@ -868,7 +906,19 @@ export function surfaceHeight(profiles: RoadProfile[], t: Terrain): (x: number, 
       const [ax, az] = p.pts[i - 1], [bx, bz] = p.pts[i];
       const ddx = bx - ax, ddz = bz - az, l2 = ddx * ddx + ddz * ddz || 1;
       const u = Math.max(0, Math.min(1, ((x - ax) * ddx + (z - az) * ddz) / l2));
-      if (Math.hypot(ax + ddx * u - x, az + ddz * u - z) > p.hw * Math.max(p.wf[i - 1], p.wf[i])) continue;
+      const dist = Math.hypot(ax + ddx * u - x, az + ddz * u - z);
+      if (p.section) {
+        if (u === 0 || u === 1) {
+          const beyond = (x - ax - ddx * u) * ddx + (z - az - ddz * u) * ddz;
+          if (beyond * beyond > 0.0001 * l2) continue;
+        }
+        const side = ddx * (z - az) - ddz * (x - ax) > 0 ? 1 : -1;
+        const out = dist - (edge(p, i - 1, side) * (1 - u) + edge(p, i, side) * u);
+        const lift = ROAD_LIFT[p.c];
+        y = Math.max(y, g + (out <= 0 ? lift : pavementLift(p, i, side, u, out, lift)));
+        continue;
+      }
+      if (dist > p.hw * Math.max(p.wf[i - 1], p.wf[i])) continue;
       if (p.bridge) y = Math.max(y, p.ys[i - 1] + (p.ys[i] - p.ys[i - 1]) * u);
       else if (p.c === 5) { if (!p.cover || p.cover[i] < 0) y = Math.max(y, g + ROAD_LIFT[5]); }
       else y = Math.max(y, g + liftAt(p, i, u));

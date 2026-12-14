@@ -14,7 +14,7 @@ import { discover } from "./discoveries";
 
 type Kind = "scooter" | "moto";
 interface Ride {
-  kind: Kind; mesh: THREE.Group; mv: Mover; path: Path; s: number; dir: 1 | -1; side: number; max: number;
+  kind: Kind; mesh: THREE.Group; mv: Mover; road: RoadProfile; path: Path; s: number; dir: 1 | -1; side: number; max: number;
   speed: number; pause: number; yaw: number; pos: THREE.Vector3;
   oneway: boolean;                  // its street is one-way: it only ever rides along it
   driven: boolean; parked: number; // seconds left before it rejoins its route after she leaves it
@@ -166,6 +166,7 @@ export class Rides {
   readonly group = new THREE.Group();
   readonly movers: Mover[] = [];
   private rides: Ride[] = [];
+  private band = new THREE.Vector2();
   private p = new THREE.Vector3();
   private d = new THREE.Vector3();
   private q = new THREE.Quaternion();
@@ -179,7 +180,7 @@ export class Rides {
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const pickFrom = (cls: number[], n: number, kind: Kind) => {
       // (none through the solemn places: Anıtkabir's grounds, the parliament's)
-      const ps = profiles.filter((p) => cls.includes(p.c) && p.total > 60 && !p.pts.some(([x, z]) => quiet(x, z)));
+      const ps = profiles.filter((p) => cls.includes(p.c) && !p.hasPinch && p.total > 60 && !p.pts.some(([x, z]) => quiet(x, z)));
       const w = ps.map((p) => {
         const [x, z] = p.pts[Math.floor(p.pts.length / 2)];
         const near = centres.length ? Math.min(...centres.map(([cx, cz]) => Math.hypot(cx - x, cz - z))) : 1e9;
@@ -202,7 +203,7 @@ export class Rides {
         // scooters keep to the street's edge, couriers to a lane right of the middle
         // in the lane, clear of the cars parked at the kerb (and of house fronts where there is no pavement)
         const side = kind === "scooter" ? THREE.MathUtils.clamp(pr.hw * 0.35, 0.3, 1.2) : THREE.MathUtils.clamp(pr.hw * 0.4, 0.5, 2.2);
-        this.rides.push({ kind, mesh, mv, path, s: rnd() * path.length, dir: pr.oneway || rnd() < 0.5 ? 1 : -1, oneway: pr.oneway, side, max: kind === "scooter" ? 4.2 + rnd() : 7 + rnd() * 2, speed: 0, pause: 0, yaw: 0, pos: new THREE.Vector3(), driven: false, parked: 0, untilStop: 60 + rnd() * 250 });
+        this.rides.push({ kind, mesh, mv, road: pr, path, s: rnd() * path.length, dir: pr.oneway || rnd() < 0.5 ? 1 : -1, oneway: pr.oneway, side, max: kind === "scooter" ? 4.2 + rnd() : 7 + rnd() * 2, speed: 0, pause: 0, yaw: 0, pos: new THREE.Vector3(), driven: false, parked: 0, untilStop: 60 + rnd() * 250 });
       }
     };
     pickFrom([ROAD.street], Math.round(55 * k), "scooter");
@@ -258,7 +259,9 @@ export class Rides {
     this.d.multiplyScalar(r.dir);
     r.yaw = Math.atan2(this.d.x, this.d.z);
     // (to the right of the middle, as traffic keeps in Turkey: right of travel is (−cos yaw, sin yaw))
-    r.pos.set(this.p.x - Math.cos(r.yaw) * r.side, this.p.y, this.p.z + Math.sin(r.yaw) * r.side);
+    const { x: left, y: right } = r.path.laneEdges(r.road, r.s, this.band);
+    const off = THREE.MathUtils.clamp(r.side * r.dir, left + 0.46, right - 0.46) * r.dir;
+    r.pos.set(this.p.x - Math.cos(r.yaw) * off, this.p.y, this.p.z + Math.sin(r.yaw) * off);
   }
 
   private drive(r: Ride, dt: number) {

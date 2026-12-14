@@ -66,7 +66,8 @@ export class People {
       const span = Math.min(length, 40 + r() * 120);
       const s0 = start + r() * (length - span);
       const side = home + (r() - 0.5) * (prof.hero ? 1.2 : home ? 0.6 : prof.hw * 1.4);
-      this.walkers.push({ path, home, bridge: prof.bridge, s0, s1: s0 + span, s: s0 + r() * span, dir: r() < 0.5 ? 1 : -1, speed: 1.0 + r() * 0.5, side, pause: 0, phase: r() * 10, still: false, yaw: 0, looking: 0, ...(home ? { kerb: prof.hw + 0.4 } : {}) });
+      const kerb = prof.hero ? prof.hw + 0.4 : Math.abs(home) - 0.45;
+      this.walkers.push({ path, home, bridge: prof.bridge, s0, s1: s0 + span, s: s0 + r() * span, dir: r() < 0.5 ? 1 : -1, speed: 1.0 + r() * 0.5, side, pause: 0, phase: r() * 10, still: false, yaw: 0, looking: 0, ...(home ? { kerb } : {}) });
     }
     if (runs.length) this.addGroups(pick, Math.round(count / 11), r);
     this.addFishermen(usable, profiles, hotspots, r);
@@ -169,7 +170,7 @@ export class People {
     for (let g = 0; g < n; g++) {
       const { path, prof, start, length, side } = pick();
       const sc = start + 2 + r() * (length - 4);
-      const sideC = side ? Math.sign(side) * (prof.hw + 1.4) : (r() - 0.5) * prof.hw;
+      const sideC = side ? side + Math.sign(side) * (prof.hero ? 0 : 0.55) : (r() - 0.5) * prof.hw;
       const group: Walker[] = [];
       const m = 2 + Math.floor(r() * 3), rad = 0.45 + m * 0.08, a0 = r() * Math.PI * 2;
       for (let j = 0; j < m; j++) {
