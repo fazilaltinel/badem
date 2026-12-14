@@ -29,11 +29,11 @@ export class Life {
     const k = DENSITY[tier.name];
     this.ferries = new Ferries(idx, material, isLand);
     this.trams = new Trams(profiles, material);
-    this.cars = new Cars(profiles, material, k, idx.hotspots.slice(1).map((h) => h.pos));
+    this.cars = new Cars(profiles, k, idx.hotspots.slice(1).map((h) => h.pos));
     // people as the streets hold them: about 30 per km of footway and street (× k), weighted to the sights
     let walkKm = 0;
     for (const p of profiles) if ((p.c === ROAD.ped || p.c === ROAD.steps || p.c === ROAD.street) && p.total > 12) walkKm += p.total / 1000;
-    this.people = new People(profiles, idx.hotspots, idx.piers ?? [], material, Math.min(14000, Math.round(walkKm * 30 * k)), occupied, ground);
+    this.people = new People(profiles, idx.hotspots, idx.piers ?? [], material, Math.min(14000, Math.round(walkKm * 30 * k)), tier, occupied, ground);
     const centres: [number, number][] = [];
     for (let i = 0; i < (idx.piers ?? []).length; i += 2) centres.push([idx.piers[i] / 10, idx.piers[i + 1] / 10]);
     this.gulls = new Gulls(centres.length ? centres : [[0, 0]], this.ferries.boats.filter((b) => b.kind !== "motor").map((b) => b.mesh), Math.round((centres.length ? 200 : 0) * k)); // (gulls follow the ferries: none inland)
@@ -61,12 +61,12 @@ export class Life {
     StreetCats.create(catUrl, coatUrl, spots, n).then((c) => { this.cats = c; this.group.add(c.group); }).catch((e) => console.warn("street cats", e));
   }
 
-  update(dt: number, camera: THREE.Vector3, badem: THREE.Vector3 | null) {
+  update(dt: number, camera: THREE.Vector3, badem: THREE.Vector3 | null, tier: Tier) {
     this.t += dt;
     this.ferries.update(dt, this.t);
     this.trams.update(dt, badem);
-    this.cars.update(dt, badem);
-    this.people.update(dt, this.t, camera, badem);
+    this.cars.update(dt, badem, camera, Math.min(1050, tier.rLite));
+    this.people.update(dt, camera, badem);
     this.gulls.update(dt, this.t, badem ?? camera);
     this.cats?.update(dt, camera);
   }

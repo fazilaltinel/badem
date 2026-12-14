@@ -5,10 +5,13 @@ import * as THREE from "three";
 import type { Tier } from "../engine/quality";
 import type { CityIndex } from "../world/data";
 import type { RoadProfile } from "../world/ground";
+import { bench } from "../world/bench";
 import { Builder } from "../world/geom";
 import { CYL, OCT, place } from "../world/shapes";
 import { Path, rnd } from "./path";
-import { carGeometry, CAR_COLORS } from "./traffic";
+import { carGeometry, distantVehicle } from "./vehicles";
+import { batch, painted, shade, upload } from "../world/instances";
+import { CAR_COLORS } from "./traffic";
 
 const C = (h: string) => new THREE.Color(h);
 const ROAD = { main: 0, street: 1, ped: 3 };
@@ -25,7 +28,10 @@ function lampGeometry() {
   b.add(CYL[1], place(0, 2.3, 0, 0.065, 3.9, 0.065), iron);
   b.add(CYL[1], place(0, 4.25, 0.32, 0.03, 0.7, 0.03, 0, Math.PI / 2), iron); // the arm out over the pavement
   b.add(OCT, place(0, 4.05, 0.62, 0.17, 0.36, 0.17), glass); // lantern
-  b.add(CYL[0], place(0, 4.3, 0.62, 0.2, 0.12, 0.2), iron);
+  b.add(new THREE.CylinderGeometry(0.066, 0.238, 0.16, 8), place(0, 4.297, 0.62, 1, 1, 1), iron);
+  b.add(OCT, place(0, 3.857, 0.62, 0.18, 0.048, 0.18), iron);
+  for (const s of [-1, 1]) b.box(s * 0.161, 4.05, 0.62, 1, 0, 0.012, 0.208, 0.013, iron);
+  for (const h of [0.1, 0.714]) b.add(OCT, place(0, h, 0, 0.173, 0.057, 0.173), C("#484c42"));
   return b.build();
 }
 function bollardGeometry() {
@@ -38,15 +44,15 @@ function bollardGeometry() {
 function benchGeometry() {
   const b = new Builder();
   const wood = C("#8a5a34"), iron = C("#2b2f30");
-  b.box(0, 0.45, 0, 1, 0, 0.8, 0.03, 0.22, wood);
-  b.box(0, 0.75, -0.21, 1, 0, 0.8, 0.14, 0.025, wood);
-  for (const x of [-0.68, 0.68]) { b.box(x, 0.22, 0, 1, 0, 0.03, 0.22, 0.2, iron); b.box(x, 0.6, -0.21, 1, 0, 0.03, 0.3, 0.02, iron); }
+  bench(b, 0, 0, 0, 0, 1, 0.8, wood, iron);
   return b.build();
 }
 function binGeometry() {
   const b = new Builder();
   b.add(CYL[1], place(0, 0.42, 0, 0.22, 0.84, 0.22), C("#2f4a3a"));
   b.add(CYL[1], place(0, 0.86, 0, 0.24, 0.05, 0.24), C("#3a3f3c"));
+  b.add(OCT, place(0, 0.889, 0, 0.162, 0.01, 0.162), C("#211f1c"));
+  for (const h of [0.1, 0.7]) b.add(OCT, place(0, h, 0, 0.23, 0.045, 0.23), C("#34413b"));
   return b.build();
 }
 function shelterGeometry() {
@@ -56,7 +62,10 @@ function shelterGeometry() {
   b.box(0, 1.35, -0.7, 1, 0, 1.75, 1.05, 0.02, glass);
   for (const x of [-1.75, 1.75]) b.box(x, 1.25, -0.4, 1, 0, 0.04, 1.25, 0.35, frame);
   b.box(1.75, 1.5, 0.1, 1, 0, 0.05, 0.85, 0.12, red); // the route board
-  b.box(0, 0.48, -0.5, 1, 0, 1.2, 0.03, 0.15, wood);
+  for (const x of [-0.59, 0.59]) b.box(x, 1.32, -0.67, 1, 0, 0.031, 1.17, 0.033, frame);
+  for (const x of [-1, 1]) b.box(x, 0.222, -0.45, 1, 0, 0.038, 0.222, 0.107, frame);
+  for (const z of [-0.55, -0.438, -0.326]) b.box(0, 0.48, z, 1, 0, 1.2, 0.03, 0.049, wood);
+  b.box(0, 2.435, 0.749, 1, 0, 1.797, 0.038, 0.012, red);
   return b.build();
 }
 function kioskGeometry() {
@@ -66,7 +75,10 @@ function kioskGeometry() {
   b.box(0, 1.55, 0.86, 1, 0, 0.95, 0.45, 0.02, glass);
   b.box(0, 2.25, 1.05, 1, 0, 1.25, 0.05, 0.3, red); // awning
   b.box(0, 0.95, 1.05, 1, 0, 1.0, 0.04, 0.22, white); // counter
-  b.box(0, 2.62, 0, 1, 0, 1.0, 0.18, 0.04, red); // sign
+  b.box(0, 2.43, 0, 1, 0, 1.261, 0.062, 0.94, roof);
+  for (const x of [-0.94, -0.343, 0.343, 0.94]) b.box(x, 1.545, 0.892, 1, 0, 0.023, 0.467, 0.018, roof);
+  b.box(0, 0.122, 0, 1, 0, 1.208, 0.122, 0.858, roof);
+  for (let i = -5; i <= 5; i++) b.box(i * 0.225, 2.168, 1.335, 1, 0, 0.1125, 0.068, 0.014, i % 2 ? red : white);
   return b.build();
 }
 function teaGeometry() {
@@ -75,11 +87,16 @@ function teaGeometry() {
   const top = C("#c9b28a"), leg = C("#3b3229"), stool = C("#8a3a2a"), glass = C("#b5562a");
   b.add(CYL[1], place(0, 0.55, 0, 0.36, 0.04, 0.36), top);
   b.add(CYL[0], place(0, 0.27, 0, 0.04, 0.54, 0.04), leg);
+  const tea = new THREE.LatheGeometry([[0.032, 0], [0.024, 0.029], [0.017, 0.054], [0.027, 0.088], [0, 0.088]].map(([x, y]) => new THREE.Vector2(x, y)), 7);
+  b.add(CYL[1], place(0, 0.026, 0, 0.198, 0.052, 0.198), leg);
   for (let k = 0; k < 4; k++) {
     const a = k * Math.PI / 2 + 0.4;
     b.add(CYL[0], place(Math.cos(a) * 0.62, 0.36, Math.sin(a) * 0.62, 0.16, 0.06, 0.16), stool);
     b.add(CYL[0], place(Math.cos(a) * 0.62, 0.17, Math.sin(a) * 0.62, 0.03, 0.34, 0.03), leg);
-    b.add(CYL[0], place(Math.cos(a) * 0.18, 0.61, Math.sin(a) * 0.18, 0.025, 0.08, 0.025), glass); // çay
+    b.add(CYL[0], place(Math.cos(a) * 0.62, 0.019, Math.sin(a) * 0.62, 0.12, 0.038, 0.12), leg);
+    const x = Math.cos(a) * 0.209, z = Math.sin(a) * 0.209;
+    b.add(OCT, place(x, 0.577, z, 0.063, 0.014, 0.063), C("#f9ecd3"));
+    b.add(tea, place(x, 0.584, z, 1, 1, 1), glass);
   }
   return b.build();
 }
@@ -97,7 +114,7 @@ const SOLID: Partial<Record<Kind, [number, number, number, number][]>> = {
 const RANGE: Record<Kind, number> = { lamp: 650, bollard: 180, bench: 260, bin: 200, shelter: 450, kiosk: 450, tea: 300, car: 450 };
 const TIER_RANGE: Record<Tier["name"], number> = { lowest: 0.4, low: 0.55, medium: 0.75, high: 1, ultra: 1.35 };
 
-interface Set { kind: Kind; mesh: THREE.InstancedMesh; items: number[]; colors?: THREE.Color[]; cidx?: number[]; pitch?: number[] } // items: x, y, z, yaw
+interface Set { kind: Kind; mesh: THREE.InstancedMesh; far?: THREE.InstancedMesh; items: number[]; colors?: THREE.Color[]; cidx?: number[]; pitch?: number[] } // items: x, y, z, yaw
 
 export class Dressing {
   readonly group = new THREE.Group();
@@ -106,7 +123,9 @@ export class Dressing {
   /** static collision triangles (positions only) for Physics */
   readonly collision: THREE.BufferGeometry;
   private sets: Set[] = [];
+  private shadows = shade(this.group, 1024);
   private last = new THREE.Vector3(1e9, 0, 0);
+  private lastHeight = Infinity;
   private scale = 1;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -271,13 +290,16 @@ export class Dressing {
     for (const k of Object.keys(items) as Kind[]) {
       const n = items[k].length / 4;
       if (!n) continue;
-      const mesh = new THREE.InstancedMesh(geos[k](), material, n);
+      const mesh = new THREE.InstancedMesh(geos[k](), k === "car" ? painted : material, n);
       mesh.frustumCulled = false;
       mesh.castShadow = k !== "bollard";
       mesh.receiveShadow = true;
       mesh.count = 0;
       const set: Set = { kind: k, mesh, items: items[k] };
-      if (k === "car") { set.colors = CAR_COLORS; set.cidx = carCol; set.pitch = carPitch; mesh.setColorAt(0, CAR_COLORS[0]); }
+      if (k === "car") {
+        set.colors = CAR_COLORS; set.cidx = carCol; set.pitch = carPitch;
+        set.far = batch(this.group, distantVehicle(false), n);
+      }
       this.sets.push(set);
       this.group.add(mesh);
     }
@@ -317,25 +339,36 @@ export class Dressing {
   /** Draw what is near `at` (cheap; re-filtered only after the camera has moved a little). */
   update(at: THREE.Vector3, height: number) {
     const moved = Math.hypot(at.x - this.last.x, at.z - this.last.z);
-    if (moved < 25) return;
+    if (moved < 25 && Math.abs(height - this.lastHeight) < 25) return;
+    this.lastHeight = height;
     this.last.copy(at);
+    this.shadows.count = 0;
     for (const set of this.sets) {
       const R = RANGE[set.kind] * this.scale, R2 = R * R;
-      const it = set.items, mesh = set.mesh;
-      let n = 0;
+      const it = set.items;
+      set.mesh.count = 0;
+      if (set.far) set.far.count = 0;
       if (height < R) for (let i = 0; i < it.length; i += 4) {
         const dx = it[i] - at.x, dz = it[i + 2] - at.z;
-        if (dx * dx + dz * dz > R2) continue;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > R2) continue;
+        const mesh = set.far && d2 + height * height > (100 + 60 * this.scale) ** 2 ? set.far : set.mesh;
+        const n = mesh.count++;
         this.p.set(it[i], it[i + 1], it[i + 2]);
         if (set.pitch) this.q.setFromEuler(this.e.set(set.pitch[i / 4], it[i + 3], 0, "YXZ"));
         else this.q.setFromAxisAngle(this.up, it[i + 3]);
         mesh.setMatrixAt(n, this.m.compose(this.p, this.q, this.one));
         if (set.colors) mesh.setColorAt(n, set.colors[set.cidx![i / 4]]);
-        n++;
+        if (height < 100 && d2 < 100 ** 2 && this.shadows.count < this.shadows.instanceMatrix.count) {
+          const size = SOLID[set.kind]?.[0];
+          const w = set.kind === "car" ? 1.31 : size ? size[0] * 1.43 : 0.35;
+          const d = set.kind === "car" ? 2.88 : size ? size[2] * 1.82 : 0.35;
+          this.shadows.setMatrixAt(this.shadows.count++, this.m.multiply(place(0, 0.021, 0, w, 1, d)));
+        }
       }
-      mesh.count = n;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      upload(set.mesh);
+      if (set.far) upload(set.far);
     }
+    upload(this.shadows);
   }
 }

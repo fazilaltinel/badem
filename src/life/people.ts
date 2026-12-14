@@ -5,103 +5,18 @@ import type { RoadProfile } from "../world/ground";
 import type { HotspotData } from "../world/data";
 import { Builder } from "../world/geom";
 import { CYL, place } from "../world/shapes";
+import type { Tier } from "../engine/quality";
+import { Figures, STRIDE } from "./figures";
 import { Path, rnd } from "./path";
 
 const C = (h: string) => new THREE.Color(h);
 /** walkers within this of the camera keep out of each other's way (beyond, nobody would see) */
 const NEAR = 70;
 const ROAD = { main: 0, street: 1, ped: 3, steps: 4 };
-const CLOTHES = ["#2f4b7c", "#7a2e2e", "#3a3a3a", "#d8d2c4", "#5c6b3a", "#9a6a3a", "#4c3b5e", "#c9772e", "#2e6a6a", "#8c8c8c", "#b13a4a", "#f0eee8"].map(C);
-const LEGS = ["#2b2f3a", "#3b3b3b", "#4a4136", "#1f2430", "#6b6457"].map(C);
-const SKIN = ["#e8c4a6", "#d7a888", "#b8805e", "#f0d2b8"].map(C);
+interface Pet { x: number; z: number; yaw: number; cx: number; cy: number; cz: number; cyaw: number; ph: number; t: number; wait: number; bend: number; stroke: number; side0: number }
+interface Walker { fishing?: boolean; x?: number; z?: number; hx?: number; hz?: number; dodge?: number; stuck?: number; kerb?: number; noticed?: boolean; pet?: Pet; sideBack?: number; path: Path; s: number; s0: number; s1: number; dir: 1 | -1; speed: number; side: number; pause: number; phase: number; still: boolean; yaw: number; looking: number }
 
-function bodyGeometry(): THREE.BufferGeometry {
-  const b = new Builder();
-  const w = new THREE.Color(1, 1, 1);
-  b.add(new THREE.CapsuleGeometry(0.21, 0.42, 3, 8), place(0, 1.18, 0, 1, 1, 0.75), w); // torso (clothes colour)
-  b.add(new THREE.CapsuleGeometry(0.06, 0.4, 2, 6), place(0.27, 1.15, 0, 1, 1, 1, 0, 0), w); // arms
-  b.add(new THREE.CapsuleGeometry(0.06, 0.4, 2, 6), place(-0.27, 1.15, 0, 1, 1, 1, 0, 0), w);
-  return b.build();
-}
-function headGeometry(): THREE.BufferGeometry {
-  const b = new Builder();
-  b.add(new THREE.SphereGeometry(0.13, 10, 8), place(0, 1.66, 0.01, 1, 1.08, 1), new THREE.Color(1, 1, 1));
-  b.add(new THREE.SphereGeometry(0.135, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), place(0, 1.69, -0.01, 1, 1, 1), C("#2a2018")); // hair
-  return b.build();
-}
-function legGeometry(): THREE.BufferGeometry {
-  return new THREE.CapsuleGeometry(0.075, 0.68, 2, 6).translate(0, -0.42, 0); // pivot at the hip
-}
-
-interface Pet { x: number; z: number; yaw: number; cx: number; cy: number; cz: number; cyaw: number; ph: number; t: number; wait: number; bend: number; stroke: number; side0: number; slot: number }
-interface Walker { x?: number; z?: number; hx?: number; hz?: number; dodge?: number; stuck?: number; kerb?: number; noticed?: boolean; pet?: Pet; sideBack?: number; path: Path; s: number; s0: number; s1: number; dir: 1 | -1; speed: number; side: number; pause: number; phase: number; still: boolean; yaw: number; looking: number }
-
-/**
- * A person crouching to stroke Badem. The crowd's figures are one shape each, so a petter is drawn as its
- * own jointed figure (hips, leaning body, kneeling leg, reaching arm) while it bends down.
- */
-const HAND = new THREE.Vector3(0.22, 0, 0.56);     // where the stroking hand is, crouched, in the person's own frame
-class PetFigure {
-  readonly root = new THREE.Group();
-  private hip = new THREE.Group();
-  private torso = new THREE.Group();
-  private arm = new THREE.Group();
-  private legL = new THREE.Group();
-  private legR = new THREE.Group();
-  private mats = { clothes: new THREE.MeshLambertMaterial(), skin: new THREE.MeshLambertMaterial(), legs: new THREE.MeshLambertMaterial(), hair: new THREE.MeshLambertMaterial({ color: "#2a2018" }) };
-  constructor() {
-    const m = this.mats;
-    this.root.add(this.hip);
-    this.hip.add(this.torso);
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.42, 3, 8), m.clothes);
-    body.scale.set(1, 1, 0.75); body.position.y = 0.28; this.torso.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), m.skin);
-    head.position.set(0, 0.76, 0.03); this.torso.add(head);
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), m.hair);
-    hair.position.set(0, 0.79, 0.01); this.torso.add(hair);
-    const left = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.4, 2, 6), m.clothes);  // the other arm, hanging
-    left.position.set(-0.27, 0.25, 0.02); left.rotation.x = 0.25; this.torso.add(left);
-    // the stroking arm: pointed at the hand target each frame (its capsule runs along +z from the shoulder)
-    const a = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.42, 2, 6).rotateX(Math.PI / 2).translate(0, 0, 0.27), m.clothes);
-    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), m.skin); fist.position.z = 0.56;
-    this.arm.add(a, fist);
-    this.root.add(this.arm);
-    // legs with knees: a thigh from the hip, a shin from the knee
-    for (const [g, x] of [[this.legL, -0.1], [this.legR, 0.1]] as [THREE.Group, number][]) {
-      g.add(new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.3, 2, 6).translate(0, -0.21, 0), m.legs));
-      const knee = new THREE.Group();
-      knee.position.y = -0.42;
-      knee.add(new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.3, 2, 6).translate(0, -0.21, 0), m.legs));
-      g.add(knee);
-      g.position.x = x; this.hip.add(g);
-    }
-    this.root.visible = false;
-  }
-  colour(clothes: THREE.Color, skin: THREE.Color, legs: THREE.Color) {
-    this.mats.clothes.color.copy(clothes); this.mats.skin.color.copy(skin); this.mats.legs.color.copy(legs);
-  }
-  /** Bent `bend` (0 standing … 1 crouched), the hand at `hand` (world). */
-  pose(x: number, y: number, z: number, yaw: number, bend: number, hand: THREE.Vector3) {
-    const r = this.root;
-    r.visible = true;
-    r.position.set(x, y, z); r.rotation.set(0, yaw, 0);
-    this.hip.position.y = 0.9 - 0.45 * bend;
-    this.torso.rotation.x = 0.6 * bend;                   // leaning over her
-    // kneeling: one thigh forward with the shin straight down, the other knee on the ground, shin behind
-    this.legL.rotation.x = -1.45 * bend; this.legL.children[1].rotation.x = 1.45 * bend;
-    this.legR.rotation.x = 0.15 * bend; this.legR.children[1].rotation.x = 1.5 * bend;
-    r.updateMatrixWorld(true);
-    // the shoulder, where the torso puts it, and the arm from there to the hand
-    const sh = new THREE.Vector3(0.27, 0.48, 0.02).applyMatrix4(this.torso.matrixWorld);
-    this.arm.position.copy(r.worldToLocal(sh.clone()));
-    const lift = new THREE.Vector3().copy(hand).setY(hand.y + (1 - bend) * 0.5);
-    this.arm.lookAt(lift);
-    // (the arm reaches exactly to the hand: never past it, into her)
-    const reach = sh.distanceTo(lift);
-    this.arm.scale.set(1, 1, THREE.MathUtils.clamp(reach / 0.56, 0.45, 1.25));
-  }
-  hide() { this.root.visible = false; }
-}
+const HAND = new THREE.Vector3(0.22, 0, 0.56);
 
 /** Something on the ground walkers step round, and nudge aside if they cannot. */
 export interface Obstacle { x: number; y: number; z: number; r: number; nudge(dx: number, dz: number): void }
@@ -113,28 +28,17 @@ export class People {
   /** simit carts */
   readonly carts: THREE.Vector3[] = [];
   private walkers: Walker[] = [];
-  private body: THREE.InstancedMesh;
-  private head: THREE.InstancedMesh;
-  private legs: THREE.InstancedMesh;
+  readonly figures: Figures;
   private p = new THREE.Vector3();
   private d = new THREE.Vector3();
-  private m = new THREE.Matrix4();
-  private q = new THREE.Quaternion();
-  private e = new THREE.Euler();
-  private one = new THREE.Vector3(1, 1, 1);
   private frame = 0;
-  private figures = [new PetFigure(), new PetFigure()];
-  private zero = new THREE.Matrix4().makeScale(0, 0, 0);
-  private col = new THREE.Color();
-  private col2 = new THREE.Color();
-  private col3 = new THREE.Color();
   /** the people stroking Badem: whether they are at it, where the hand and the head are */
   readonly petters: { stroking: boolean; hand: THREE.Vector3; head: THREE.Vector3 }[] = [];
   /** how Badem is (set by the game each frame): where a hand strokes her depends on it */
   catPose: "sit" | "lie" | "stand" = "sit";
   private petting: Walker[] = [];
 
-  constructor(profiles: RoadProfile[], hotspots: HotspotData[], piers: number[], material: THREE.Material, count: number, occupied: (x: number, z: number, r: number) => boolean = () => false, private ground?: (x: number, z: number) => number) {
+  constructor(profiles: RoadProfile[], hotspots: HotspotData[], piers: number[], material: THREE.Material, count: number, tier: Tier, occupied: (x: number, z: number, r: number) => boolean = () => false, private ground?: (x: number, z: number) => number) {
     const r = rnd(1001);
     // (a hero street is mapped with its pavements on the road itself: its walkers keep to those)
     // (not the zebra crossings: footways that run across a carriageway, where walkers would pace up and down the road)
@@ -185,18 +89,7 @@ export class People {
     for (let i = 0; i < piers.length; i += 2) vendors.push([piers[i] / 10, piers[i + 1] / 10]);
     this.addSimitSellers(usable, paths, profiles, vendors.filter(([x, z]) => !quiet(x, z)), material, r, quiet, occupied);
 
-    const n = this.walkers.length;
-    this.body = new THREE.InstancedMesh(bodyGeometry(), material, n);
-    this.head = new THREE.InstancedMesh(headGeometry(), material, n);
-    this.legs = new THREE.InstancedMesh(legGeometry(), material, n * 2);
-    for (let i = 0; i < n; i++) {
-      this.body.setColorAt(i, CLOTHES[Math.floor(r() * CLOTHES.length)]);
-      this.head.setColorAt(i, SKIN[Math.floor(r() * SKIN.length)]);
-      const leg = LEGS[Math.floor(r() * LEGS.length)];
-      this.legs.setColorAt(i * 2, leg); this.legs.setColorAt(i * 2 + 1, leg);
-    }
-    for (const im of [this.body, this.head, this.legs]) { im.frustumCulled = false; this.group.add(im); }
-    for (const f of this.figures) this.group.add(f.root);
+    this.figures = new Figures(this.group, tier);
   }
 
   /**
@@ -229,24 +122,21 @@ export class People {
       // stand where the hand reaches her: the hand is HAND ahead-and-right of the feet
       const x = cx - (HAND.x * c + HAND.z * sn), z = cz - (-HAND.x * sn + HAND.z * c);
       if (this.petting.some((o) => Math.hypot(o.pet!.x - x, o.pet!.z - z) < 0.7)) continue;
-      const slot = this.figures.findIndex((_, k) => !this.petting.some((o) => o.pet!.slot === k));
       if (w.dodge) { w.side += w.dodge; w.dodge = 0; } // (where it was stepping aside is where it starts from)
-      w.pet = { x, z, yaw, cx, cy, cz, cyaw: catYaw, ph: 0, t: 3.5 + Math.random() * 2.5, wait: 0, bend: 0, stroke: 0, side0: w.side, slot };
-      this.body.getColorAt(best, this.col); this.head.getColorAt(best, this.col2); this.legs.getColorAt(best * 2, this.col3);
-      this.figures[slot].colour(this.col, this.col2, this.col3);
+      w.pet = { x, z, yaw, cx, cy, cz, cyaw: catYaw, ph: 0, t: 3.5 + Math.random() * 2.5, wait: 0, bend: 0, stroke: 0, side0: w.side };
       this.petting.push(w);
       return true;
     }
     return false;
   }
 
-  /** One petter's step: over to her, down, stroking, up, and on its way. True while it is drawn as a figure. */
-  private petStep(w: Walker, i: number, dt: number, badem: THREE.Vector3 | null, t: number): boolean {
+  /** One petter's step: over to her, down, stroking, up, and on its way. */
+  private petStep(w: Walker, i: number, dt: number, badem: THREE.Vector3 | null) {
     const p = w.pet!;
     w.path.sample(w.s, this.p, this.d);
     const nx = -this.d.z, nz = this.d.x;
     let x = this.p.x + nx * w.side, z = this.p.z + nz * w.side;
-    const y = this.p.y;
+    const y = this.ground?.(x, z) ?? this.p.y;
     const gone = !badem || Math.hypot(badem.x - p.cx, badem.z - p.cz) > 0.85 || Math.abs(badem.y - p.cy) > 0.8;
     if (gone && p.ph < 3) p.ph = p.ph === 0 ? 4 : 3;              // she left: up again
     let walking = false, yaw = p.yaw;
@@ -257,7 +147,7 @@ export class People {
         w.s = THREE.MathUtils.clamp(w.s + mx * this.d.x + mz * this.d.z, 0, w.path.length);
         w.side += mx * nx + mz * nz;
         x += mx; z += mz; walking = true;
-        w.phase += dt * 1.25 * 2.6;
+        w.phase += dt * 1.25 * STRIDE;
         if (d > 0.4) yaw = Math.atan2(ex, ez);
       } else p.ph = d > 0.35 ? 4 : 1;
     } else if (p.ph === 1) { if ((p.bend += dt / 0.55) >= 1) { p.bend = 1; p.ph = 2; } }
@@ -267,13 +157,11 @@ export class People {
     let dy = yaw - w.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     w.yaw += THREE.MathUtils.clamp(dy, -6 * dt, 6 * dt);
     w.x = x; w.z = z;
-    const fig = this.figures[p.slot];
     if (p.ph === 4) {
-      fig.hide();
       this.petting.splice(this.petting.indexOf(w), 1);
       w.sideBack = p.side0; w.pet = undefined; w.pause = 0.4; w.looking = 0;
-      return false;
     }
+    let hand: THREE.Vector3 | undefined;
     if (p.bend > 0) {
       // the hand follows her shape (her own frame: z along her, y up; her head is big): sitting, over the
       // top of her head and down its back; standing or lying, along her back behind the head. The palm
@@ -282,25 +170,9 @@ export class People {
       const [z0, y0, z1, y1] = this.catPose === "sit" ? [0.12, 0.72, -0.08, 0.62] : this.catPose === "stand" ? [-0.15, 0.33, -0.3, 0.33] : [-0.04, 0.3, -0.2, 0.27];
       const along = z0 + (z1 - z0) * u, up = y0 + (y1 - y0) * u + 0.05;
       const bx = Math.sin(p.cyaw), bz = Math.cos(p.cyaw);
-      const hand = new THREE.Vector3(p.cx + bx * along, p.cy + up, p.cz + bz * along);
-      fig.pose(x, y, z, w.yaw, p.bend, hand);
-      for (const im of [this.body, this.head]) im.setMatrixAt(i, this.zero);
-      this.legs.setMatrixAt(i * 2, this.zero); this.legs.setMatrixAt(i * 2 + 1, this.zero);
-      return true;
+      hand = new THREE.Vector3(p.cx + bx * along, p.cy + up, p.cz + bz * along);
     }
-    fig.hide();
-    // walking over: drawn as itself
-    const swing = walking ? Math.sin(w.phase) * 0.5 : 0;
-    this.q.setFromEuler(this.e.set(0, w.yaw, 0));
-    this.m.compose(this.p.set(x, y + (walking ? Math.abs(Math.cos(w.phase)) * 0.04 : 0), z), this.q, this.one);
-    this.body.setMatrixAt(i, this.m); this.head.setMatrixAt(i, this.m);
-    for (const sd of [-1, 1]) {
-      this.q.setFromEuler(this.e.set(swing * sd, w.yaw, 0, "YXZ"));
-      this.m.compose(this.legAt.set(x + Math.cos(w.yaw) * 0.11 * sd, y + 0.9, z - Math.sin(w.yaw) * 0.11 * sd), this.q, this.one);
-      this.legs.setMatrixAt(i * 2 + (sd > 0 ? 1 : 0), this.m);
-    }
-    void t;
-    return false;
+    this.figures.draw(i, x, y, z, w.yaw, w, walking ? 1 : 0, hand);
   }
 
   /** Little groups standing and chatting (2–4 people facing each other), mostly on footways and squares. */
@@ -355,7 +227,7 @@ export class People {
           for (const k of [1.2, 3, 6, 10]) if (covered(this.p.x + ox * (p.hw + k), this.p.z + oz * (p.hw + k))) { outer = false; break; }
           if (!outer) continue;
           const off = side * (p.hw - 0.4);
-          this.walkers.push({ path, s0: s, s1: s, s, dir: 1, speed: 0, side: off, pause: 0, phase: r() * 10, still: true, yaw: side > 0 ? -Math.PI / 2 : Math.PI / 2, looking: 0 });
+          this.walkers.push({ fishing: true, path, s0: s, s1: s, s, dir: 1, speed: 0, side: off, pause: 0, phase: r() * 10, still: true, yaw: side > 0 ? -Math.PI / 2 : Math.PI / 2, looking: 0 });
           // the rod: from the hands out and up over the railing, then the line down to the water
           path.sample(s, this.p, this.d);
           const nx = -this.d.z * side, nz = this.d.x * side;
@@ -519,10 +391,10 @@ export class People {
     return n;
   }
   private q2 = new THREE.Vector3();
-  private legAt = new THREE.Vector3();
 
-  update(dt: number, t: number, camera: THREE.Vector3, badem: THREE.Vector3 | null) {
+  update(dt: number, camera: THREE.Vector3, badem: THREE.Vector3 | null) {
     this.frame++;
+    this.figures.start(camera, dt);
     // who is where near the camera (last frame), in 2 m cells: walkers look ahead for others and for her
     const grid = this.grid;
     grid.clear();
@@ -536,7 +408,7 @@ export class People {
     }
     for (let i = 0; i < this.walkers.length; i++) {
       const w = this.walkers[i];
-      if (w.pet) { this.petStep(w, i, dt, badem, t); continue; }
+      if (w.pet) { this.petStep(w, i, dt, badem); continue; }
       if (w.sideBack !== undefined) { // after stroking her: back to its place across the way, little by little
         const d = w.sideBack - w.side;
         if (Math.abs(d) < 0.05) { w.side = w.sideBack; w.sideBack = undefined; } else w.side += Math.sign(d) * Math.min(Math.abs(d), 0.6 * dt);
@@ -565,7 +437,7 @@ export class People {
         else {
           w.s += w.dir * w.speed * pace * step;
           if (w.s > w.s1 || w.s < w.s0) { w.dir = (w.dir * -1) as 1 | -1; w.s = Math.min(Math.max(w.s, w.s0), w.s1); w.pause = Math.random() * 3; }
-          w.phase += step * w.speed * 2.6;
+          w.phase += step * w.speed * pace * STRIDE;
         }
       }
       w.path.sample(w.s, this.p, this.d);
@@ -601,29 +473,16 @@ export class People {
       }
       let yaw = w.still ? Math.atan2(this.d.x, this.d.z) + w.yaw : Math.atan2(this.d.x * w.dir, this.d.z * w.dir);
       if (w.looking > 0 && badem) yaw = Math.atan2(badem.x - px, badem.z - pz);
-      const swing = walking ? Math.sin(w.phase) * 0.5 : 0;
-      const bob = walking ? Math.abs(Math.cos(w.phase)) * 0.04 : Math.sin(t * 1.3 + w.phase) * 0.005;
-      this.p.set(px, this.p.y + bob, pz);
-      this.q.setFromEuler(this.e.set(0, yaw, 0));
-      this.m.compose(this.p, this.q, this.one);
-      this.body.setMatrixAt(i, this.m);
-      this.head.setMatrixAt(i, this.m);
-      for (const s of [-1, 1]) {
-        this.q.setFromEuler(this.e.set(swing * s, yaw, 0, "YXZ"));
-        const lx = Math.cos(yaw) * 0.11 * s, lz = -Math.sin(yaw) * 0.11 * s;
-        this.m.compose(this.legAt.set(px + lx, this.p.y + 0.9, pz + lz), this.q, this.one);
-        this.legs.setMatrixAt(i * 2 + (s > 0 ? 1 : 0), this.m);
-      }
+      this.figures.draw(i, px, this.p.y, pz, yaw, w, walking ? Math.min(1, pace * 2) : 0);
     }
-    this.body.instanceMatrix.needsUpdate = this.head.instanceMatrix.needsUpdate = this.legs.instanceMatrix.needsUpdate = true;
+    this.figures.finish();
     // who is stroking her, for her side of it (purring, hearts, what they say)
     this.petters.length = 0;
     for (const w of this.petting) {
-      const p = w.pet!, f = this.figures[p.slot];
+      const p = w.pet!;
       // (bent over her, the head leans forward of the feet)
       const lean = 0.45 * p.bend;
       this.petters.push({ stroking: p.ph === 2, hand: new THREE.Vector3(p.cx, p.cy + 0.33, p.cz), head: new THREE.Vector3(w.x! + Math.sin(w.yaw) * lean, p.cy + 1.7 - 0.75 * p.bend, w.z! + Math.cos(w.yaw) * lean) });
-      void f;
     }
   }
 }

@@ -3,6 +3,8 @@
 import * as THREE from "three";
 import { laneCount, type RoadProfile } from "../world/ground";
 import { Builder } from "../world/geom";
+import { batch, shade, upload } from "../world/instances";
+import { busGeometry, carGeometry, distantVehicle } from "./vehicles";
 import { CYL, place } from "../world/shapes";
 import { moverId, type Mover } from "./mover";
 import { chain, Path, rnd } from "./path";
@@ -32,6 +34,12 @@ function tramModule(front: boolean): THREE.BufferGeometry {
   b.box(0, 1.35, 0, 0, 1, hl, 0.15, 1.32, white);
   b.box(0, 2.05, 0, 0, 1, hl, 0.55, 1.33, glass);    // window band
   b.box(0, 2.95, 0, 0, 1, hl, 0.35, 1.32, white, C("#d9d6cf"));
+  for (const s of [-1, 1]) {
+    for (let z = -2.55; z < 3; z += 1.32) b.box(s * 1.338, 2.05, z, 1, 0, 0.016, 0.55, 0.041, grey);
+    b.box(s * 1.347, 1.39, -1.71, 1, 0, 0.013, 1.2, 0.61, grey);
+    for (const e of [-1, 1]) b.box(s * 1.365, 1.52, -1.71 + 0.28 * e, 1, 0, 0.01, 0.987, 0.24, glass);
+    if (front) b.box(s * 0.91, 0.762, hl + 0.03, 1, 0, 0.202, 0.085, 0.045, C("#fff6da"));
+  }
   if (front) b.box(0, 2.0, hl, 0, 1, 0.25, 0.9, 1.2, glass);
   b.box(0, 3.45, 0, 0, 1, 1.0, 0.15, 0.6, grey);     // roof equipment
   b.box(0, 0.3, 0, 0, 1, hl - 0.3, 0.3, 1.1, C("#2a2a2a"));
@@ -51,11 +59,31 @@ function nostalgicTram(): THREE.BufferGeometry {
   for (let z = -hl + 0.4; z <= hl - 0.3; z += 0.75) b.box(0, 2.0, z, 0, 1, 0.06, 0.45, 1.17, cream); // (the pillars between them)
   b.box(0, 2.6, 0, 0, 1, hl, 0.16, 1.15, cream);
   b.box(0, 2.82, 0, 0, 1, hl - 0.2, 0.08, 1.0, C("#8c8c86"));       // the roof
+  const brass = C("#c29952"), rim = C("#554035");
   for (const e of [-1, 1]) {
-    b.box(0, 1.95, e * (hl + 0.03), 0, 1, 0.03, 0.4, 0.9, glass);   // the faces
-    b.box(0, 1.2, e * (hl + 0.05), 0, 1, 0.05, 0.12, 0.5, C("#f2c400"));
+    const z = e * (hl + 0.038);
+    b.box(0, 1.99, z, 1, 0, 1.02, 0.437, 0.045, glass);
+    for (const x of [-1.03, -0.419, 0.419, 1.03]) b.box(x, 2, z + 0.05 * e, 1, 0, 0.041, 0.46, 0.021, cream);
+    b.box(0, 1.538, z, 1, 0, 1.154, 0.04, 0.087, brass);
+    b.box(0, 0.654, z, 1, 0, 1.169, 0.066, 0.085, dark);
+    b.box(0, 0.41, z, 1, 0, 0.694, 0.078, 0.176, dark);
+    // The centre headlamp and paired marker lights on the Taksim–Tünel car.
+    for (const side of [-1, 0, 1]) {
+      const r = side ? 0.076 : 0.162, x = side * 0.61;
+      b.add(CYL[2], place(x, 1.152, z + 0.047 * e, r, 0.158, r, 0, Math.PI / 2), rim);
+      b.add(CYL[2], place(x, 1.152, z + 0.136 * e, r * 0.76, 0.036, r * 0.76, 0, Math.PI / 2), side ? dark : C("#ffedbe"));
+    }
+    for (const x of [-0.963, 0.963]) b.add(CYL[0], place(x, 1.078, z + 0.038 * e, 0.02, 0.63, 0.02), brass);
+    for (const end of [-1, 1]) {
+      b.box(e * 1.159, 1.395, end * 2.49, 1, 0, 0.037, 0.95, 0.416, rim);
+      b.box(e * 1.203, 1.812, end * 2.49, 1, 0, 0.018, 0.479, 0.346, glass);
+      b.box(e * 1.188, 0.39, end * 2.49, 1, 0, 0.127, 0.049, 0.487, dark);
+    }
+    b.box(e * 0.996, 1.11, 0, 0, 1, 1.96, 0.025, 0.2, brass);
   }
-  b.box(0, 3.3, 0, 0, 1, 0.03, 0.03, 1.6, dark);                    // the trolley pole (along)
+  b.box(0, 2.963, 0, 1, 0, 0.58, 0.075, 2.38, cream, rim);
+  b.add(CYL[1], place(0, 3.061, 0, 0.193, 0.093, 0.193), dark);
+  b.add(CYL[0], place(0, 3.742, -1.272, 0.036, 2.892, 0.036, 0, -1.107), dark);
   return b.build();
 }
 
@@ -193,30 +221,10 @@ export class Trams {
 }
 
 // ---------------------------------------------------------------- cars
-export function carGeometry(): THREE.BufferGeometry {
-  const b = new Builder();
-  const body = C("#ffffff"), glass = C("#1c232b"), dark = C("#1a1a1a"), light = C("#fff6d8"), tail = C("#b0201c");
-  b.box(0, 0.62, 0, 0, 1, 2.15, 0.32, 0.88, body);
-  b.box(0, 1.12, -0.2, 0, 1, 1.15, 0.24, 0.8, glass, body);
-  for (const [z, x] of [[1.35, 0.9], [-1.35, 0.9], [1.35, -0.9], [-1.35, -0.9]]) b.add(CYL[0], place(x, 0.32, z, 0.32, 0.22, 0.32, 0, Math.PI / 2).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)), dark);
-  for (const x of [-0.6, 0.6]) { b.box(x, 0.68, 2.16, 0, 1, 0.02, 0.08, 0.16, light); b.box(x, 0.68, -2.16, 0, 1, 0.02, 0.07, 0.16, tail); }
-  return b.build();
-}
-
-function busGeometry(): THREE.BufferGeometry {
-  const b = new Builder();
-  const body = C("#ffffff"), glass = C("#1c232b"), dark = C("#1a1a1a");
-  b.box(0, 1.65, 0, 0, 1, 6.0, 1.35, 1.25, body, C("#dcdcdc"));
-  b.box(0, 2.0, 0, 0, 1, 5.7, 0.55, 1.27, glass);
-  b.box(0, 2.0, 6.0, 0, 1, 0.05, 0.75, 1.1, glass);
-  for (const z of [3.8, -3.6]) for (const x of [1.15, -1.15]) b.add(CYL[0], place(x, 0.5, z, 0.5, 0.3, 0.5).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)), dark);
-  return b.build();
-}
-
 export const CAR_COLORS = ["#f2c400", "#f2c400", "#f2c400", "#e8e8e8", "#c9ccd0", "#2a2d33", "#7a1f1f", "#2f4d6b", "#8a8d91", "#f4f4f2", "#3d5a40"].map(C);
 const BUS_COLORS = ["#2f6fb5", "#c8302a", "#3b8c5a"].map(C); // İETT liveries (colour of the lower body)
 
-interface Car { e: number; lane: number; dir: 1 | -1; s: number; speed: number; max: number; bus: boolean; slot: number; mv: Mover; blocked?: boolean }
+interface Car { e: number; lane: number; dir: 1 | -1; s: number; speed: number; max: number; bus: boolean; color: THREE.Color; mv: Mover; blocked?: boolean }
 
 export class Cars {
   readonly group = new THREE.Group();
@@ -236,8 +244,8 @@ export class Cars {
   }
   private edges: { path: Path; hw: number; a: string; b: string; c: number; oneway: boolean; lanes: number; lo: number; hi: number; park: boolean; hero: boolean }[] = [];
   private nodes = new Map<string, number[]>();
-  private carMesh: THREE.InstancedMesh;
-  private busMesh: THREE.InstancedMesh;
+  private shadows: THREE.InstancedMesh;
+  private bodies: THREE.InstancedMesh[];
   private m = new THREE.Matrix4();
   private qt = new THREE.Quaternion();
   private p = new THREE.Vector3();
@@ -245,7 +253,7 @@ export class Cars {
   private one = new THREE.Vector3(1, 1, 1);
   private eul = new THREE.Euler();
 
-  constructor(profiles: RoadProfile[], material: THREE.Material, k: number, centres: [number, number][] = []) {
+  constructor(profiles: RoadProfile[], k: number, centres: [number, number][] = []) {
     const key = (x: number, z: number) => `${Math.round(x / 2)},${Math.round(z / 2)}`;
     for (const p of profiles) {
       if ((p.c !== ROAD.main && p.c !== ROAD.street) || p.total < 8) continue;
@@ -282,13 +290,20 @@ export class Cars {
         id: moverId(), kind: "car", matrix: new THREE.Matrix4(), position: new THREE.Vector3(),
         boxes: bus ? [{ half: [1.25, 1.35, 6.0], at: [0, 1.65, 0] }] : [{ half: [0.88, 0.32, 2.15], at: [0, 0.62, 0] }, { half: [0.8, 0.24, 1.15], at: [0, 1.12, -0.2] }],
       };
-      this.cars.push({ e, lane: Math.floor(r() * 4), dir: this.edges[e].oneway || r() < 0.5 ? 1 : -1, s: r() * this.edges[e].path.length, speed: 0, max: (main ? 9 : 5.5) * (0.8 + r() * 0.4) * (bus ? 0.8 : 1), bus, slot: bus ? nBus++ : nCar++, mv });
+      if (bus) nBus++; else nCar++;
+      this.cars.push({ e, lane: Math.floor(r() * 4), dir: this.edges[e].oneway || r() < 0.5 ? 1 : -1, s: r() * this.edges[e].path.length, speed: 0, max: (main ? 9 : 5.5) * (0.8 + r() * 0.4) * (bus ? 0.8 : 1), bus, color: CAR_COLORS[0], mv });
     }
-    this.carMesh = new THREE.InstancedMesh(carGeometry(), material, Math.max(1, nCar));
-    this.busMesh = new THREE.InstancedMesh(busGeometry(), material, Math.max(1, nBus));
-    this.carMesh.count = nCar; this.busMesh.count = nBus;
-    for (const c of this.cars) (c.bus ? this.busMesh : this.carMesh).setColorAt(c.slot, (c.bus ? BUS_COLORS : CAR_COLORS)[Math.floor(r() * (c.bus ? BUS_COLORS.length : CAR_COLORS.length))]);
-    for (const im of [this.carMesh, this.busMesh]) { im.frustumCulled = false; im.castShadow = true; this.group.add(im); }
+    for (const c of this.cars) {
+      const colors = c.bus ? BUS_COLORS : CAR_COLORS;
+      c.color = colors[Math.floor(r() * colors.length)];
+    }
+    this.shadows = shade(this.group, Math.max(1, this.cars.length));
+    this.bodies = [carGeometry(), carGeometry(true), carGeometry(false, true), busGeometry(), distantVehicle(false), distantVehicle(true)]
+      .map((geometry, i) => {
+        const mesh = batch(this.group, geometry, Math.max(1, i === 3 || i === 5 ? nBus : nCar));
+        mesh.castShadow = i < 4;
+        return mesh;
+      });
   }
 
   private respawn(): number {
@@ -296,7 +311,9 @@ export class Cars {
     return 0;
   }
 
-  update(dt: number, badem: THREE.Vector3 | null) {
+  update(dt: number, badem: THREE.Vector3 | null, camera: THREE.Vector3, range: number) {
+    this.shadows.count = 0;
+    for (const mesh of this.bodies) mesh.count = 0;
     for (const c of this.cars) {
       const e = this.edges[c.e];
       e.path.sample(c.s, this.p, this.d);
@@ -344,11 +361,20 @@ export class Cars {
       this.eul.set(-Math.asin(THREE.MathUtils.clamp(this.d.y, -1, 1)), Math.atan2(this.d.x, this.d.z), 0, "YXZ");
       this.qt.setFromEuler(this.eul);
       this.m.compose(this.p, this.qt, this.one);
-      (c.bus ? this.busMesh : this.carMesh).setMatrixAt(c.slot, this.m);
       c.mv.matrix.copy(this.m);
       c.mv.position.copy(this.p);
+      const d2 = camera.distanceToSquared(this.p);
+      if (d2 > range * range) continue;
+      const near = c.bus ? 3 : c.color.equals(CAR_COLORS[0]) ? 2 : c.mv.id % 2;
+      const mesh = this.bodies[d2 > Math.min(140, range / 4) ** 2 ? (c.bus ? 5 : 4) : near];
+      mesh.setMatrixAt(mesh.count, this.m);
+      mesh.setColorAt(mesh.count++, c.color);
+      if (d2 < 95 ** 2) {
+        this.m.multiply(place(0, 0.027, 0, c.bus ? 1.91 : 1.31, 1, c.bus ? 7.56 : 2.88));
+        this.shadows.setMatrixAt(this.shadows.count++, this.m);
+      }
     }
-    this.carMesh.instanceMatrix.needsUpdate = true;
-    this.busMesh.instanceMatrix.needsUpdate = true;
+    upload(this.shadows);
+    for (const mesh of this.bodies) upload(mesh);
   }
 }

@@ -1,7 +1,7 @@
 // Terrain (draped ground texture, water cut out by alpha), sea, quay walls, streets and trees.
 import * as THREE from "three";
 import { dataUrl, type CityIndex, type Terrain } from "./data";
-import { Builder, rand, releaseAfterUpload, solidGeometry } from "./geom";
+import { Builder, releaseAfterUpload, solidGeometry } from "./geom";
 
 export const SEA_Y = 0;
 
@@ -409,78 +409,6 @@ export function makeRoads(idx: CityIndex, t: Terrain): { mesh: THREE.Group; prof
     return (made = { bridges: solidGeometry(decks), collision: solidGeometry(coll) });
   };
   return { mesh: m, profiles, solids, cells };
-}
-
-export function makeTrees(idx: CityIndex, t: Terrain): THREE.Group {
-  const group = new THREE.Group();
-  const n = idx.trees.length / 3;
-  const round = { geo: new THREE.IcosahedronGeometry(1, 0), list: [] as number[] };
-  const cypress = { geo: new THREE.ConeGeometry(1, 1, 6), list: [] as number[] };
-  // palms: eight fronds drooping out from the top of the trunk (one geometry, scaled per tree)
-  const fronds: THREE.BufferGeometry[] = [];
-  for (let k = 0; k < 8; k++) {
-    const f = new THREE.BoxGeometry(0.5, 0.06, 2.6).translate(0, 0, 1.3);
-    f.rotateX(0.35 + (k % 2) * 0.25); // (out and down)
-    f.rotateY((k / 8) * Math.PI * 2);
-    fronds.push(f.index ? f.toNonIndexed() : f);
-  }
-  const palmGeo = new THREE.BufferGeometry();
-  { const pos: number[] = []; for (const f of fronds) pos.push(...(f.getAttribute("position").array as Float32Array)); palmGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); palmGeo.computeVertexNormals(); }
-  const palm = { geo: palmGeo, list: [] as number[] };
-  for (let i = 0; i < n; i++) { const k = idx.trees[i * 3 + 2]; (k === 1 ? cypress : k === 3 ? palm : round).list.push(i); }
-  const trunkGeo = new THREE.CylinderGeometry(0.25, 0.35, 1, 5);
-  const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: "#6b5440" }), n);
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3();
-  const col = new THREE.Color();
-  let ti = 0;
-  for (const kind of [round, cypress, palm]) {
-    const mesh = new THREE.InstancedMesh(kind.geo, new THREE.MeshLambertMaterial({ flatShading: true }), kind.list.length);
-    kind.list.forEach((i, j) => {
-      const x = idx.trees[i * 3] / 10, z = idx.trees[i * 3 + 1] / 10, y = t.height(x, z);
-      const r = rand(i, 1);
-      if (kind === palm) {
-        // a palm: a tall bare trunk, the fronds at its top
-        const hgt = 6 + r * 3;
-        mesh.setMatrixAt(j, M.compose(P.set(x, y + hgt, z), Q.setFromEuler(new THREE.Euler(0, r * 6, 0)), S.set(1 + r * 0.3, 1, 1 + r * 0.3)));
-        mesh.setColorAt(j, col.set("#4f8a3a").offsetHSL(0, 0, (r - 0.5) * 0.08));
-        trunks.setMatrixAt(ti++, M.compose(P.set(x, y + hgt / 2, z), Q.identity(), S.set(0.55, hgt, 0.55)));
-        return;
-      }
-      if (kind === cypress) {
-        const hgt = 7 + r * 6;
-        mesh.setMatrixAt(j, M.compose(P.set(x, y + 1 + hgt / 2, z), Q.identity(), S.set(1.1 + r * 0.4, hgt, 1.1 + r * 0.4)));
-        mesh.setColorAt(j, col.set("#3f6b3a").offsetHSL(0, 0, (r - 0.5) * 0.06));
-        trunks.setMatrixAt(ti++, M.compose(P.set(x, y + 0.5, z), Q.identity(), S.set(1, 1.2, 1)));
-      } else {
-        Q.setFromEuler(new THREE.Euler(r * 3, r * 7, 0));
-        if (idx.trees[i * 3 + 2] === 4) {
-          // a Judas tree in flower: low, wide, pink
-          const s = 2.0 + r * 1.0;
-          mesh.setMatrixAt(j, M.compose(P.set(x, y + 1.8 + s * 0.7, z), Q, S.set(s * 1.1, s * 0.8, s * 1.1)));
-          mesh.setColorAt(j, col.set("#d97aa8").offsetHSL((r - 0.5) * 0.03, 0, (r - 0.5) * 0.08));
-          trunks.setMatrixAt(ti++, M.compose(P.set(x, y + 1.1, z), Q.identity(), S.set(0.8, 2.2, 0.8)));
-        } else if (idx.trees[i * 3 + 2] === 2) {
-          // a street tree (a plane or a horse chestnut): a tall bare trunk, the crown up above the shop signs
-          const s = 2.1 + r * 1.0;
-          mesh.setMatrixAt(j, M.compose(P.set(x, y + 4.4 + s, z), Q, S.set(s, s * 1.3, s)));
-          mesh.setColorAt(j, col.set("#5f9a3f").offsetHSL((r - 0.5) * 0.05, 0, (r - 0.5) * 0.1));
-          trunks.setMatrixAt(ti++, M.compose(P.set(x, y + 2.6, z), Q.identity(), S.set(0.7, 5.2, 0.7)));
-        } else {
-          const s = 2.4 + r * 2.2;
-          mesh.setMatrixAt(j, M.compose(P.set(x, y + 2.2 + s * 0.8, z), Q, S.set(s, s * 0.9, s)));
-          mesh.setColorAt(j, col.set("#6c9e45").offsetHSL((r - 0.5) * 0.05, 0, (r - 0.5) * 0.1));
-          trunks.setMatrixAt(ti++, M.compose(P.set(x, y + 1.3, z), Q.identity(), S.set(1, 2.6, 1)));
-        }
-      }
-    });
-    mesh.castShadow = true;
-    mesh.computeBoundingSphere();
-    group.add(mesh);
-  }
-  trunks.count = ti;
-  trunks.computeBoundingSphere();
-  group.add(trunks);
-  return group;
 }
 
 /** Tunnel and underpass mouths where a street dives under: concrete headwall, dark opening. */

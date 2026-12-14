@@ -5,7 +5,8 @@ import { Quality, TIERS, isTouch, type Tier, type TierName } from "./engine/qual
 import { HORIZON, makeSky } from "./engine/sky";
 import { makeWater } from "./engine/water";
 import { loadIndex, loadTerrain, type CityIndex, type HotspotData, type Terrain } from "./world/data";
-import { makePonds, makePortals, makeQuays, makeRoads, makeTerrainMesh, makeTrees, surfaceHeight, type StreetCells } from "./world/ground";
+import { makePonds, makePortals, makeQuays, makeRoads, makeTerrainMesh, surfaceHeight, type StreetCells } from "./world/ground";
+import { Trees } from "./world/trees";
 import { Swans } from "./life/animals";
 import { Game } from "./game/game";
 import { Life } from "./life/life";
@@ -91,6 +92,7 @@ function applyTier(tr: Tier) {
   tiles?.setTier(tr);
   outer?.setTier(tr);
   dressing?.setTier(tr);
+  life?.people.figures.setTier(tr);
 }
 
 addEventListener("resize", () => {
@@ -103,6 +105,7 @@ addEventListener("resize", () => {
 let idx: CityIndex;
 let terrain: Terrain;
 let tiles: TileManager | undefined;
+let trees: Trees | undefined;
 let terrainMesh: THREE.Group | undefined;
 let game: Game | undefined;
 let life: Life | undefined;
@@ -312,7 +315,8 @@ async function main() {
   terrainMesh = await makeTerrainMesh(idx, terrain);
   const quays = makeQuays(idx, terrain), roads = makeRoads(idx, terrain);
   streetCells = roads.cells;
-  scene.add(terrainMesh, quays, roads.mesh, makeTrees(idx, terrain));
+  trees = new Trees(idx, terrain);
+  scene.add(terrainMesh, quays, roads.mesh, trees.group);
   // what props and people stand on: the street and square surfaces where there are any, else the ground
   const ground = { ...terrain, height: surfaceHeight(roads.profiles, terrain) };
   outer = await outerP;
@@ -449,7 +453,7 @@ renderer.setAnimationLoop(() => {
     const f = game?.active ? game.position : controls.target;
     dressing.update(f, game?.active ? 0 : camera.position.distanceTo(controls.target) * 0.7);
   }
-  life?.update(dt, camera.position, game?.active ? game.position : null);
+  life?.update(dt, camera.position, game?.active ? game.position : null, quality.tier);
   swans?.update(dt, clock.elapsedTime, game?.active ? game.position : null);
   auto?.update(dt);
   play?.tick(dt, camera.position);
@@ -512,6 +516,7 @@ renderer.setAnimationLoop(() => {
       camera.near = near; camera.far = far; camera.updateProjectionMatrix();
     }
   }
+  trees?.update(camera.position, quality.tier);
   sky.position.copy(camera.position); // the sky dome always surrounds the camera
 
   // the soundscape follows where you are: water nearby, people around, height above the city

@@ -9,7 +9,9 @@ import { CYL, OCT, place } from "./shapes";
 import { pointIn } from "./footprint";
 import { drawFlag, drawPlate, drawSign, Quads, tex, type Shop } from "./hero";
 import { akmBuilding, almanCesmesi, atmPavilion, bigFlagpole, boothWithBed, cicekPasaji, maksem, cisternEntrance, galatasarayGate, ibrahimPasaPalace, republicMonument, stAntoine, taksimMosque, tramStop, tunaliHilmiStatue, tunelLattice, waterTower } from "./monuments";
-import { carGeometry } from "../life/traffic";
+import { carGeometry } from "../life/vehicles";
+import { bench } from "./bench";
+import { painted, shade } from "./instances";
 
 const C = (h: string) => new THREE.Color(h);
 /** The cafés and pubs along the park (made-up names) */
@@ -277,6 +279,8 @@ export class Parks {
       col.box(x + dx * 1.11, y + 1.35, z + dz * 1.11, rx, rz, 1.0, 0.5, 0.01, C("#2a1c12")); // the open counter
       col.add(new THREE.BoxGeometry(1, 1, 1), new THREE.Matrix4().compose(new THREE.Vector3(x + dx * 1.5, y + 2.25, z + dz * 1.5), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, yaw, 0, "YXZ")), new THREE.Vector3(3.0, 0.05, 1.0)), C("#2f7a46"));
       col.box(x, y + 2.62, z, rx, rz, 1.55, 0.12, 1.25, C("#5a3a22"));
+      col.box(x + dx * 1.187, y + 0.844, z + dz * 1.187, rx, rz, 1.185, 0.05, 0.193, C("#ae7647"));
+      for (const u of [-1.224, 1.224]) col.box(x + rx * u + dx * 1.1, y + 1.24, z + rz * u + dz * 1.1, rx, rz, 0.052, 1.24, 0.061, C("#583321"));
     }
 
     // ---- the taxi rank: a booth with its sign, taxis waiting at the kerb
@@ -285,12 +289,21 @@ export class Parks {
       both((b) => b.box(x, y + 1.2, z, 1, 0, 1.1, 1.2, 0.9, C("#e9e4d8"), C("#f2c400")));
       col.box(x, y + 1.5, z + 0.91, 1, 0, 0.8, 0.45, 0.01, C("#2a3238"));
       col.box(x, y + 2.55, z, 1, 0, 1.0, 0.15, 0.25, C("#f2c400"));
-      const tm = new THREE.InstancedMesh(carGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }), Math.max(1, pk.taxi.cars.length / 3));
+      col.box(x, y + 2.36, z, 1, 0, 1.194, 0.047, 1.067, IRON);
+      col.box(x, y + 0.176, z, 1, 0, 1.108, 0.176, 0.91, C("#e4ae22"));
+      col.box(x, y + 1.03, z + 0.935, 1, 0, 0.892, 0.036, 0.106, IRON);
+      for (const s of [-1, 1]) {
+        col.box(x + s * 1.106, y + 1.5, z, 1, 0, 0.016, 0.45, 0.576, C("#354954"));
+        col.box(x + s * 0.273, y + 1.5, z + 0.93, 1, 0, 0.019, 0.45, 0.017, IRON);
+      }
+      const tm = new THREE.InstancedMesh(carGeometry(false, true), painted, Math.max(1, pk.taxi.cars.length / 3));
+      const shadows = shade(this.group, tm.count);
       const m = new THREE.Matrix4(), q = new THREE.Quaternion();
       for (let i = 0; i < pk.taxi.cars.length; i += 3) {
         const cx = pk.taxi.cars[i] / 10, cz = pk.taxi.cars[i + 1] / 10, yw = pk.taxi.cars[i + 2] / 100;
         tm.setMatrixAt(i / 3, m.compose(new THREE.Vector3(cx, t.height(cx, cz) + 0.14, cz), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yw), new THREE.Vector3(1, 1, 1)));
         tm.setColorAt(i / 3, C("#f2c400"));
+        shadows.setMatrixAt(shadows.count++, m.multiply(place(0, 0.016, 0, 1.31, 1, 2.88)));
         solid.box(cx, t.height(cx, cz) + 0.75, cz, Math.cos(yw), -Math.sin(yw), 0.88, 0.62, 2.15, C("#f2c400"));
       }
       tm.castShadow = true;
@@ -501,12 +514,12 @@ export class Parks {
           const kind = k % 7;
           if (kind === 0 || kind === 3 || kind === 5) {
             // a bench: green slats on two cast-iron sides, facing the path
-            both((b) => b.box(x, y + 0.45, z, dx, dz, 0.85, 0.04, 0.22, BENCH));
-            col.box(x - fx * 0.2, y + 0.72, z - fz * 0.2, dx, dz, 0.85, 0.16, 0.03, BENCH);
-            for (const e of [-0.75, 0.75]) col.box(x + dx * e, y + 0.35, z + dz * e, dx, dz, 0.03, 0.35, 0.24, IRON);
+            solid.box(x, y + 0.45, z, dx, dz, 0.85, 0.04, 0.22, BENCH);
+            bench(col, x, y, z, fx, fz, 0.85, BENCH, IRON);
           } else if (kind === 2) {
             both((b) => b.add(CYL[1], place(x, y + 0.42, z, 0.22, 0.84, 0.22), WOOD)); // the barrel bin
-            col.add(CYL[1], place(x, y + 0.86, z, 0.23, 0.05, 0.23), IRON);
+            for (const h of [0.128, 0.713, 0.85]) col.add(CYL[1], place(x, y + h, z, 0.23, 0.049, 0.23), IRON);
+            col.add(CYL[1], place(x, y + 0.879, z, 0.181, 0.012, 0.181), C("#211f1c"));
           } else if (kind === 6 && pk.lamps === "single") {
             // the Old City's lamp: a fluted black post, one lantern on top under a little crown
             col.add(OCT, place(x, y + 0.3, z, 0.12, 0.6, 0.12), IRON);

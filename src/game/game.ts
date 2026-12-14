@@ -3,6 +3,7 @@
 // through walls. Physics (Rapier) loads only when you start playing.
 import * as THREE from "three";
 import type { MapControls } from "../engine/mapControls";
+import { shade } from "../world/instances";
 import { SEA_Y } from "../world/ground";
 import type { CityIndex, Terrain } from "../world/data";
 import { loadLandMask } from "../world/landmask";
@@ -68,6 +69,7 @@ export class Game {
   /** the follow camera (the autopilot steers by its view, and turns it slowly while she naps) */
   readonly cam: FollowCam;
   private footY = 0;
+  private contact: THREE.InstancedMesh;
   private tilt = 0;
   private lean = 0;
   private insideT = 0;
@@ -114,6 +116,10 @@ export class Game {
   }
 
   constructor(private d: GameDeps) {
+    this.contact = shade(d.scene, 1);
+    this.contact.count = 1;
+    this.contact.visible = false;
+    this.contact.scale.set(0.39, 1, 0.53);
     this.cam = new FollowCam(d.camera, d.controls.domElement as HTMLCanvasElement, (x, z) => d.terrain.height(x, z));
   }
 
@@ -196,6 +202,7 @@ export class Game {
     this.input.detach();
     document.body.classList.remove("playing");
     this.d.scene.remove(this.cat.root);
+    this.contact.visible = false;
     audio.purr(false);
     const { camera, controls } = this.d;
     const v = this.savedView!;
@@ -446,13 +453,21 @@ export class Game {
     // paws on the surface: the ball rests on its lowest point, which on a slope or a kerb edge is not
     // under her middle, so snap to the ground under her and tilt with the slope front to back
     let footY = pos.y - R, tilt = 0;
+    this.contact.visible = false;
     if (this.grounded && !this.swimming) {
       const down = new THREE.Vector3(0, -1, 0);
       const fw = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
       const g0 = p.ray(pos, down, R + 0.45);
       const gf = p.ray(pos.clone().addScaledVector(fw, 0.22), down, R + 0.6);
       const gb = p.ray(pos.clone().addScaledVector(fw, -0.22), down, R + 0.6);
-      if (g0 && g0.normal.y > 0.5) footY = g0.point.y;
+      if (g0 && g0.normal.y > 0.5) {
+        footY = g0.point.y;
+        // Even with shadow maps off, keep the paws grounded on sloping streets.
+        this.contact.visible = !this.seat;
+        this.contact.position.copy(g0.point).y += 0.016;
+        this.contact.quaternion.setFromUnitVectors(this.contact.up, g0.normal);
+        this.contact.rotateY(this.heading);
+      }
       if (gf && gb) tilt = THREE.MathUtils.clamp(Math.atan2(gf.point.y - gb.point.y, 0.44), -0.45, 0.45);
     }
     this.footY = this.grounded ? THREE.MathUtils.lerp(this.footY, footY, 1 - Math.exp(-20 * dt)) : footY;
