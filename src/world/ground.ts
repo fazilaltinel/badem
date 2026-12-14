@@ -1,7 +1,8 @@
 // Terrain (draped ground texture, water cut out by alpha), sea, quay walls, streets and trees.
 import * as THREE from "three";
+import type { GroundLight } from "../engine/groundLight";
 import { dataUrl, type CityIndex, type Terrain } from "./data";
-import { Builder, releaseAfterUpload, solidGeometry } from "./geom";
+import { Builder, rand, releaseAfterUpload, solidGeometry } from "./geom";
 
 export const SEA_Y = 0;
 
@@ -10,13 +11,15 @@ export const SEA_Y = 0;
  * piece stays under 65,536 vertices, so it is indexed with 16 bits: some GPUs (phone emulators among them)
  * drop a mesh indexed with 32, and pieces out of view are skipped.
  */
-export async function makeTerrainMesh(idx: CityIndex, t: Terrain): Promise<THREE.Group> {
+export async function makeTerrainMesh(idx: CityIndex, t: Terrain, light: GroundLight): Promise<THREE.Group> {
   const { w, h, cell, x0, z0 } = t;
   const gw = idx.ground.w * idx.ground.res, gh = idx.ground.h * idx.ground.res;
   const tex = await new THREE.TextureLoader().loadAsync(dataUrl(idx.city, "ground.png"));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5 });
+  terrainDetail(mat);
+  light.apply(mat);
   const group = new THREE.Group();
   const PIECE = 128;
   for (let j0 = 0; j0 < h - 1; j0 += PIECE) for (let i0 = 0; i0 < w - 1; i0 += PIECE) {
@@ -67,7 +70,7 @@ export function makeQuays(idx: CityIndex, t: Terrain): THREE.Mesh {
 }
 
 // Keep in sync with pipeline/roads.ts
-const ROAD_COLORS = ["#6f6b66", "#93897d", "#9d9488", "#cdbda4", "#bcae97", "#857d74", "#7f786f"].map((c) => new THREE.Color(c));
+const ROAD_COLORS = ["#65676a", "#908b84", "#989189", "#c7bdae", "#bcb3a4", "#857d74", "#7f786f"].map((c) => new THREE.Color(c));
 /** Height of a bridge footway above the carriageway (stepping down to street level at its ends). */
 const KERB = 0.16;
 function kerbAt(c: number, bridge: number | boolean | undefined, s: number, total: number): number {
@@ -236,7 +239,7 @@ export interface StreetCells {
  * markings, rails and kerbs, is laid cell by cell (CELL metres square) as the camera nears, nearest first,
  * a few milliseconds a frame; the first cells come before the city shows.
  */
-export function makeRoads(idx: CityIndex, t: Terrain): { mesh: THREE.Group; profiles: RoadProfile[]; solids: () => RoadSolids; cells: StreetCells } {
+export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mesh: THREE.Group; profiles: RoadProfile[]; solids: () => RoadSolids; cells: StreetCells } {
   DRAPE = t;
   const profiles = idx.roads.map((r) => roadProfile(r, t));
   taperJoins(profiles);
@@ -282,14 +285,12 @@ export function makeRoads(idx: CityIndex, t: Terrain): { mesh: THREE.Group; prof
       return [x, (r.b ? ya + (yb - ya) * fa : t.height(x, z) + lift) + dy, z];
     };
     if (!inStreet) {
-      const k0 = b ? b.pat.length : 0;
-      for (let ia = 0; ia < nA; ia++) for (let ic = 0; ic < nC; ic++) {
+      // Distance along the centreline keeps the joints continuous around bends.
+      const start = prof.along[i - 1];
+      if (b) for (let ia = 0; ia < nA; ia++) for (let ic = 0; ic < nC; ic++) {
         const f0 = ia / nA, f1 = (ia + 1) / nA, c0 = ic / nC, c1 = (ic + 1) / nC;
-        b?.quad(P(f0, c0), P(f0, c1), P(f1, c1), P(f1, c0), col);
-      }
-      if (pave && b) { // paving type and the street's direction, for the road shader
-        const dl = segL || 1;
-        for (let k = k0; k < b.pat.length; k += 4) { b.pat.set(k, pave); b.pat.set(k + 1, (bx - ax) / dl); b.pat.set(k + 2, (bz - az) / dl); }
+        b.paving(P(f0, c0), P(f0, c1), P(f1, c1), P(f1, c0), col, pave,
+          start + f0 * segL, (c0 * 2 - 1) * hw, start + f1 * segL, (c1 * 2 - 1) * hw);
       }
       if (coll) for (let ic = 0; ic < nC; ic++) coll.quad(P(0, ic / nC), P(0, (ic + 1) / nC), P(1, (ic + 1) / nC), P(1, ic / nC), col);
       if (!r.b && coll) for (const s of [-1, 1]) {
@@ -362,7 +363,9 @@ export function makeRoads(idx: CityIndex, t: Terrain): { mesh: THREE.Group; prof
   // the cells, as they are needed: each one's surfaces and markings, one mesh each
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   pavingShader(mat);
+  light.apply(mat);
   const paintMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  light.apply(paintMat);
   const m = new THREE.Group();
   const add = (g: THREE.BufferGeometry, material: THREE.Material) => {
     const part = new THREE.Mesh(g, material);
@@ -435,54 +438,97 @@ export function makePortals(idx: CityIndex, t: Terrain): THREE.BufferGeometry | 
   return b.empty ? null : b.build();
 }
 
-/**
- * Stone paving drawn in the road shader, in each street's own frame (aPat.x = type, aPat.yz = direction):
- *   1  setts, the rounded Arnavut kaldırımı cobbles: irregular cells with dark joints and varied stones
- *   2  flagstones: long slabs in a running bond with light joints
- * The pattern fades out with distance (where it would only shimmer).
- */
-function pavingShader(mat: THREE.MeshLambertMaterial) {
+/** Shared, mipmapped aggregate for asphalt, stone and grass. */
+let grainMap: THREE.DataTexture | undefined;
+function stoneGrain() {
+  if (grainMap) return grainMap;
+  const data = new Uint8Array(128 * 128);
+  for (let i = 0; i < data.length; i++) data[i] = Math.floor(rand(i, 21) * 256);
+  const map = new THREE.DataTexture(data, 128, 128, THREE.RedFormat);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  grainMap = map;
+  return map;
+}
+
+/** The land-cover raster is three metres per pixel. Sharpen lawn boundaries close up
+ * and give the surrounding paved ground finer joints without changing the coastline. */
+function terrainDetail(mat: THREE.MeshLambertMaterial) {
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uGrain = { value: stoneGrain() };
+    sh.fragmentShader = "uniform sampler2D uGrain;\n" + sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+      float groundPx = length(fwidth(vGroundXZ));
+      float nearGround = 1.0 - smoothstep(0.035, 0.22, groundPx);
+      if (nearGround > 0.0) {
+        vec3 land = diffuseColor.rgb;
+        float fine = texture2D(uGrain, vGroundXZ * 0.36).r - 0.5;
+        float mottle = texture2D(uGrain, vGroundXZ * 0.012).r - 0.5;
+        // Grass and plaster-toned ground from the land-cover palette in pipeline/ground.ts.
+        float green = clamp((land.g - land.r + 0.07) / 0.29, 0.0, 1.0);
+        float lawn = smoothstep(0.31, 0.65, green + 0.13 * mottle);
+        land += (lawn - green) * vec3(-0.36, -0.10, -0.34);
+        vec2 slab = abs(fract(vGroundXZ / 0.76) - 0.5);
+        float joint = smoothstep(0.487 - groundPx, 0.497 + groundPx, max(slab.x, slab.y));
+        float paved = smoothstep(0.32, 0.44, land.b) * (1.0 - lawn);
+        land *= 1.0 - 0.24 * joint * paved * (1.0 - smoothstep(0.009, 0.05, groundPx));
+        land *= 1.0 + (0.09 + 0.16 * lawn) * fine + (0.045 + 0.19 * lawn) * mottle;
+        diffuseColor.rgb = mix(diffuseColor.rgb, max(land, vec3(0.0)), nearGround);
+      }`);
+  };
+}
+
+/** Staggered stone courses with shaded joints and a light-catching bevel. */
+function pavingShader(mat: THREE.MeshLambertMaterial) {
+  const grain = stoneGrain();
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uGrain = { value: grain };
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec4 aPat;\nvarying vec3 vPave;\nvarying vec2 vPaveXZ;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPave = aPat.xyz;\nvPaveXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
+      .replace("#include <common>", "#include <common>\nattribute vec3 aPat;\nvarying vec3 vPave;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPave = aPat;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
 varying vec3 vPave;
-varying vec2 vPaveXZ;
-vec2 pHash(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
-float paving(float kind, vec2 uv) {
-  if (kind < 1.5) {
-    // setts: a jittered cell pattern; joints where the two nearest stones are about as close
-    vec2 q = uv / vec2(0.22, 0.17);
-    vec2 ip = floor(q), fp = fract(q);
-    float d1 = 9.0, d2 = 9.0; vec2 id = vec2(0.0);
-    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-      vec2 g = vec2(float(i), float(j));
-      vec2 o = 0.5 + 0.38 * (pHash(ip + g) - 0.5);
-      float d = length(g + o - fp);
-      if (d < d1) { d2 = d1; d1 = d; id = ip + g; } else if (d < d2) d2 = d;
-    }
-    float joint = smoothstep(0.05, 0.16, d2 - d1);
-    float tone = 0.86 + 0.22 * pHash(id + 7.0).x;
-    return mix(0.7, tone * (1.0 - 0.1 * d1), joint);
-  }
-  // flagstones, 1.1 × 0.55 m in a running bond
-  vec2 q = uv / vec2(1.1, 0.55);
+uniform sampler2D uGrain;
+float pHash(vec2 p) {
+  vec3 h = fract(vec3(p.xyx) * 0.1031);
+  h += dot(h, h.yzx + 33.33);
+  return fract((h.x + h.y) * h.z);
+}
+vec3 paving(float kind, vec2 uv, float px) {
+  bool small = kind < 1.5;
+  vec2 size = small ? vec2(0.225, 0.17) : vec2(1.1, 0.55);
+  vec2 q = uv / size;
   q.x += 0.5 * mod(floor(q.y), 2.0);
-  vec2 f = fract(q), id = floor(q);
-  float e = min(min(f.x, 1.0 - f.x) * 1.1, min(f.y, 1.0 - f.y) * 0.55);
-  float joint = smoothstep(0.0, 0.03, e);
-  float tone = 0.93 + 0.12 * pHash(id).x;
-  return mix(1.12, tone, joint);
+  if (small) q.x += 0.32 * pHash(vec2(floor(q.y), 3.0));
+  vec2 local = (fract(q) - 0.5) * size;
+  vec2 edge = size * 0.5 - abs(local);
+  float d = min(edge.x, edge.y);
+  if (small) d = min(d, (edge.x + edge.y - 0.022) * 0.707);
+  float tone = pHash(floor(q)) - 0.5;
+  float jointWidth = small ? 0.008 : 0.005;
+  float aa = max(px * 0.55, 0.002);
+  float joint = 1.0 - smoothstep(jointWidth - aa, jointWidth + aa, d);
+  float bevel = 1.0 - smoothstep(jointWidth, jointWidth + aa + 0.015, d);
+  float facing = edge.x < edge.y ? sign(local.x) : sign(local.y);
+  vec3 stone = vec3(1.0) + tone * (small ? vec3(0.31,0.29,0.25) : vec3(0.12,0.15,0.2));
+  stone *= 1.0 + facing * 0.14 * bevel * (1.0 - smoothstep(0.008, 0.032, px));
+  return mix(stone, vec3(small ? 0.55 : 0.68), joint);
 }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
-if (vPave.x > 0.5) {
-  vec2 dir = normalize(vPave.yz + vec2(1e-5));
-  vec2 uv = vec2(dot(vPaveXZ, dir), dot(vPaveXZ, vec2(-dir.y, dir.x)));
-  float fade = 1.0 - smoothstep(0.08, 0.3, length(fwidth(uv)));
-  diffuseColor.rgb *= mix(1.0, paving(vPave.x, uv), fade);
-}`);
+  vec2 uv = vPave.yz;
+  float px = length(fwidth(uv));
+  float grain = texture2D(uGrain, uv * 0.39).r - 0.5;
+  if (vPave.x > 0.5) {
+    float range = vPave.x < 1.5 ? 0.074 : 0.24;
+    float fade = 1.0 - smoothstep(0.018, range, px);
+    if (fade > 0.0) diffuseColor.rgb *= mix(vec3(1.0), paving(vPave.x, uv, px), fade);
+    diffuseColor.rgb *= 1.0 + grain * 0.094;
+  } else if (px > 0.0) {
+    diffuseColor.rgb *= 1.0 + grain * 0.17;
+  }`);
   };
 }
 

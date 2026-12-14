@@ -2,6 +2,7 @@
 // jets, benches, bins, lamps, strings of flags), plus the shop rows, squares and street furniture of the Old
 // City, İstiklal and Ulus.
 import * as THREE from "three";
+import type { GroundLight } from "../engine/groundLight";
 import type { CityIndex, Terrain } from "./data";
 import type { RoadProfile } from "./ground";
 import { Builder, rand, solidGeometry } from "./geom";
@@ -27,7 +28,7 @@ export class Parks {
   /** solid pieces (fence, kiosks, benches, statue, taxis) for Badem */
   readonly collision = new THREE.BufferGeometry();
 
-  constructor(idx: CityIndex, private t: Terrain, profiles: RoadProfile[]) {
+  constructor(idx: CityIndex, private t: Terrain, profiles: RoadProfile[], private light: GroundLight) {
     const solid = new Builder({ col: false, wall: false, pat: false }) // (collision only: positions);
     for (const pk of idx.parks ?? []) this.build(pk, idx, profiles, solid);
     this.shopWalls.clear();
@@ -152,6 +153,7 @@ export class Parks {
         pg.computeVertexNormals();
         const plaza = new THREE.Mesh(pg, new THREE.MeshLambertMaterial({ map: ptex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
         plaza.receiveShadow = true;
+        this.light.apply(plaza.material);
         this.group.add(plaza);
         // the tactile strip: yellow, a metre in front of the statue, across
         const yaw = THREE.MathUtils.degToRad(90 - pk.statue.bearing), fx = Math.cos(yaw), fz = -Math.sin(yaw);
@@ -762,6 +764,7 @@ export class Parks {
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: pt, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     m.receiveShadow = true;
+    this.light.apply(m.material);
     this.group.add(m);
   }
 

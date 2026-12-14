@@ -3,6 +3,7 @@ import { MapControls } from "./engine/mapControls";
 import { makeFacadeMaterial } from "./engine/facade";
 import { Quality, TIERS, isTouch, type Tier, type TierName } from "./engine/quality";
 import { HORIZON, makeSky } from "./engine/sky";
+import { GroundLight } from "./engine/groundLight";
 import { makeWater } from "./engine/water";
 import { loadIndex, loadTerrain, type CityIndex, type HotspotData, type Terrain } from "./world/data";
 import { makePonds, makePortals, makeQuays, makeRoads, makeTerrainMesh, surfaceHeight, type StreetCells } from "./world/ground";
@@ -56,7 +57,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch && qualit
 canvas.addEventListener("webglcontextlost", () => location.reload());
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = HORIZON;
@@ -68,9 +69,10 @@ controls.maxPolarAngle = THREE.MathUtils.degToRad(86);
 controls.minDistance = 20;
 controls.maxDistance = 22000;
 
-const SUN_DIR = new THREE.Vector3(-0.55, 0.58, 0.6).normalize(); // afternoon sun from the south-west
-scene.add(new THREE.HemisphereLight("#eef4ff", "#b49c7f", 1.5));
-const sun = new THREE.DirectionalLight("#fff0d6", 2.5);
+const SUN_DIR = new THREE.Vector3(-0.61, 0.66, 0.44).normalize(); // afternoon sun from the south-west
+scene.add(new THREE.HemisphereLight("#d7e8ff", "#c2a18a", 1.62));
+const sun = new THREE.DirectionalLight("#ffe5bd", 2.56);
+sun.shadow.intensity = 0.88;
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.6;
 const sky = makeSky(SUN_DIR);
@@ -107,6 +109,7 @@ let terrain: Terrain;
 let tiles: TileManager | undefined;
 let trees: Trees | undefined;
 let terrainMesh: THREE.Group | undefined;
+let groundLight: GroundLight | undefined;
 let game: Game | undefined;
 let life: Life | undefined;
 let dressing: Dressing | undefined;
@@ -312,8 +315,9 @@ async function main() {
   tiles.buildNear = revealAt;
   const tileFiles = tiles.load(revealAt, (f) => progress(0.1 + 0.4 * f));
 
-  terrainMesh = await makeTerrainMesh(idx, terrain);
-  const quays = makeQuays(idx, terrain), roads = makeRoads(idx, terrain);
+  const light = groundLight = new GroundLight(idx, SUN_DIR);
+  terrainMesh = await makeTerrainMesh(idx, terrain, light);
+  const quays = makeQuays(idx, terrain), roads = makeRoads(idx, terrain, light);
   streetCells = roads.cells;
   trees = new Trees(idx, terrain);
   scene.add(terrainMesh, quays, roads.mesh, trees.group);
@@ -391,7 +395,7 @@ async function main() {
       if (heroes) { releaseAfterUpload(heroes.group); scene.add(heroes.group); heroGroup = heroes.group; g.addStatic(heroes.collision); }
     },
     () => {
-      const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles) : null;
+      const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles, light) : null;
       if (parks) { releaseAfterUpload(parks.group); scene.add(parks.group); parkGroup = parks; g.addStatic(parks.collision); }
     },
     () => { dressing = new Dressing(idx, roads.profiles, facade, quality.tier, ground.height); scene.add(dressing.group); g.addStatic(dressing.collision); },
@@ -504,8 +508,10 @@ renderer.setAnimationLoop(() => {
   // haze scales with height so the whole-city view stays clear, the streets keep their depth
   const camDist = camera.position.distanceTo(controls.target);
   const fogT = scene.fog as THREE.Fog;
-  fogT.far = Math.max(quality.tier.fogFar, camDist * 2.4);
-  fogT.near = fogT.far * 0.22;
+  const aerial = THREE.MathUtils.smoothstep(camDist, 70, 1800);
+  const streetRange = Math.min(3500, 1500 + quality.tier.fogFar * 0.15);
+  fogT.far = THREE.MathUtils.lerp(streetRange, Math.max(quality.tier.fogFar, camDist * 2.4), aerial);
+  fogT.near = THREE.MathUtils.lerp(18, fogT.far * 0.22, aerial);
   if (tiles) tiles.range = fogT.far;
   // depth precision: from high up, low land (1.6 m above the sea) would flicker with the water;
   // pushing the near plane out with distance keeps precision where the camera looks
@@ -517,6 +523,7 @@ renderer.setAnimationLoop(() => {
     }
   }
   trees?.update(camera.position, quality.tier);
+  if (tiles) groundLight?.update(game?.active ? game.position : null, tiles, sun.castShadow);
   sky.position.copy(camera.position); // the sky dome always surrounds the camera
 
   // the soundscape follows where you are: water nearby, people around, height above the city
@@ -606,6 +613,7 @@ renderer.setAnimationLoop(() => {
   // 0.6 m suits the whole city but detaches a cat's shadow from her feet and smears it beside her
   const texel = (2 * span) / Math.max(1, sun.shadow.mapSize.x);
   sun.shadow.normalBias = THREE.MathUtils.clamp(texel * 1.4, 0.02, 0.6);
+  sun.shadow.radius = game?.active ? THREE.MathUtils.clamp(0.084 / texel, 1, 3) : 1;
   sun.shadow.bias = game?.active ? -0.00015 : -0.0004;
   const cam = sun.shadow.camera;
   cam.left = cam.bottom = -span;

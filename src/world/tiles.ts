@@ -113,6 +113,18 @@ export class TileManager {
   /** Every building record loaded so far (for the minimap). */
   allRecs(): BuildingRec[] { return this.tiles.flatMap((t) => t.recs ?? []); }
 
+  /** Walk only nearby tiles, allowing for buildings that extend beyond their tile. */
+  *buildingsNear(x: number, z: number, radius: number) {
+    const reach = radius + this.idx.tile;
+    for (const t of this.tiles) {
+      if (!t.recs || Math.abs(t.cx - x) > reach || Math.abs(t.cz - z) > reach) continue;
+      for (const r of t.recs) {
+        const start = r.rings[0]?.[0];
+        if (start && Math.abs(start[0] - x) < radius + 60 && Math.abs(start[1] - z) < radius + 60) yield r;
+      }
+    }
+  }
+
   /** Whether (x, y, z) is within a building's walls (between its floor and a little below its roof). */
   insideAt(x: number, y: number, z: number): boolean {
     const T = this.idx.tile;
