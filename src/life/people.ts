@@ -6,6 +6,7 @@ import type { HotspotData } from "../world/data";
 import { Builder } from "../world/geom";
 import { CYL, place } from "../world/shapes";
 import type { Tier } from "../engine/quality";
+import type { Crossings } from "./crossings";
 import { Figures, STRIDE } from "./figures";
 import type { Walk, WalkSpace } from "./walks";
 import { Path, rnd } from "./path";
@@ -39,7 +40,7 @@ export class People {
   catPose: "sit" | "lie" | "stand" = "sit";
   private petting: Walker[] = [];
 
-  constructor(profiles: RoadProfile[], hotspots: HotspotData[], piers: number[], material: THREE.Material, count: number, tier: Tier, private space: WalkSpace, occupied: (x: number, z: number, r: number) => boolean = () => false, private ground?: (x: number, z: number) => number) {
+  constructor(profiles: RoadProfile[], hotspots: HotspotData[], piers: number[], material: THREE.Material, count: number, tier: Tier, private space: WalkSpace, occupied: (x: number, z: number, r: number) => boolean = () => false, private ground?: (x: number, z: number) => number, private crossings?: Crossings) {
     const r = rnd(1001);
     const runs = space.takeRoutes();
     const usable = profiles.filter(p => p.c === ROAD.ped && p.total > 12);
@@ -51,6 +52,9 @@ export class People {
       path.sample(start + length / 2, this.p);
       const near = Math.min(...busy.map(([bx, bz]) => Math.hypot(bx - this.p.x, bz - this.p.z)));
       if (prof.hero) return length * 8;
+      // A wide pedestrian avenue beside the tracks has room for crowds
+      // on both sides. Keep its footfall when the centre is reserved.
+      if (side && prof.c === ROAD.ped && prof.hw > 4) return length * 2 * prof.hw * (1 + 3 * Math.exp(-near / 230));
       return length * (side ? 0.5 : prof.c === ROAD.ped ? 2.5 : 1) * (1 + 14 * Math.exp(-near / 230));
     });
     let total = 0;
@@ -65,8 +69,9 @@ export class People {
       const { path, prof, start, length, side: home } = pick();
       const span = Math.min(length, 40 + r() * 120);
       const s0 = start + r() * (length - span);
-      const side = home + (r() - 0.5) * (prof.hero ? 1.2 : home ? 0.6 : prof.hw * 1.4);
-      const kerb = prof.hero ? prof.hw + 0.4 : Math.abs(home) - 0.45;
+      const spread = home && prof.c === ROAD.ped ? Math.max(0.6, prof.hw - 3.5) : home ? 0.6 : prof.hw * 1.4;
+      const side = home + (r() - 0.5) * (prof.hero ? 1.2 : spread);
+      const kerb = prof.hero ? prof.hw + 0.4 : prof.c === ROAD.ped ? 2 : Math.abs(home) - 0.45;
       this.walkers.push({ path, home, bridge: prof.bridge, s0, s1: s0 + span, s: s0 + r() * span, dir: r() < 0.5 ? 1 : -1, speed: 1.0 + r() * 0.5, side, pause: 0, phase: r() * 10, still: false, yaw: 0, looking: 0, ...(home ? { kerb } : {}) });
     }
     if (runs.length) this.addGroups(pick, Math.round(count / 11), r);
@@ -474,6 +479,7 @@ export class People {
       if (w.looking > 0 && badem) yaw = Math.atan2(badem.x - px, badem.z - pz);
       this.figures.draw(i, px, this.p.y, pz, yaw, w, walking ? Math.min(1, pace * 2) : 0);
     }
+    this.crossings?.update(dt, camera, badem, this.figures);
     this.figures.finish();
     // who is stroking her, for her side of it (purring, hearts, what they say)
     this.petters.length = 0;

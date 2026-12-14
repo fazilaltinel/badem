@@ -10,7 +10,10 @@ import { Ferries } from "./ferries";
 import type { Mover } from "./mover";
 import { Path, rnd } from "./path";
 import type { WalkSpace } from "./walks";
+import { Crossings } from "./crossings";
 import { People } from "./people";
+import { audio } from "../audio/audio";
+import { RoadSpace } from "./roadSpace";
 import { Cars, Trams } from "./traffic";
 
 const DENSITY: Record<Tier["name"], number> = { lowest: 0.25, low: 0.5, medium: 0.75, high: 1, ultra: 1.3 };
@@ -26,15 +29,17 @@ export class Life {
   readonly movers: Mover[];
   private t = 0;
 
-  constructor(idx: CityIndex, profiles: RoadProfile[], material: THREE.Material, tier: Tier, catUrl: string, space: WalkSpace, terrain: (x: number, z: number) => number, isLand?: (x: number, z: number) => boolean, occupied?: (x: number, z: number, r: number) => boolean, ground?: (x: number, z: number) => number) {
+  constructor(idx: CityIndex, profiles: RoadProfile[], material: THREE.Material, tier: Tier, catUrl: string, space: WalkSpace, terrain: (x: number, z: number) => number, isLand?: (x: number, z: number) => boolean, occupied?: (x: number, z: number, r: number) => boolean, ground?: (x: number, z: number) => number, readonly traffic = new RoadSpace()) {
     const k = DENSITY[tier.name];
     this.ferries = new Ferries(idx, material, isLand);
-    this.trams = new Trams(profiles, material);
-    this.cars = new Cars(profiles, k, idx.hotspots.slice(1).map((h) => h.pos), terrain);
+    const sound = (name: "tram" | "beep", at: THREE.Vector3) => audio.play(name, at);
+    this.trams = new Trams(profiles, material, traffic, sound);
+    this.cars = new Cars(profiles, k, idx.hotspots.slice(1).map((h) => h.pos), terrain, traffic, sound);
     // people as the streets hold them: about 30 per km of footway and street (× k), weighted to the sights
     let walkKm = 0;
     for (const p of profiles) if ((p.c === ROAD.ped || p.c === ROAD.steps || p.c === ROAD.street) && p.total > 12) walkKm += p.total / 1000;
-    this.people = new People(profiles, idx.hotspots, idx.piers ?? [], material, Math.min(14000, Math.round(walkKm * 30 * k)), tier, space, occupied, ground);
+    const crossings = new Crossings(idx.crossings ?? [], traffic, space, ground ?? terrain, occupied);
+    this.people = new People(profiles, idx.hotspots, idx.piers ?? [], material, Math.min(14000, Math.round(walkKm * 30 * k)), tier, space, occupied, ground, crossings);
     const centres: [number, number][] = [];
     for (let i = 0; i < (idx.piers ?? []).length; i += 2) centres.push([idx.piers[i] / 10, idx.piers[i + 1] / 10]);
     this.gulls = new Gulls(centres.length ? centres : [[0, 0]], this.ferries.boats.filter((b) => b.kind !== "motor").map((b) => b.mesh), Math.round((centres.length ? 200 : 0) * k)); // (gulls follow the ferries: none inland)
@@ -62,11 +67,11 @@ export class Life {
     StreetCats.create(catUrl, coatUrl, spots, n).then((c) => { this.cats = c; this.group.add(c.group); }).catch((e) => console.warn("street cats", e));
   }
 
-  update(dt: number, camera: THREE.Vector3, badem: THREE.Vector3 | null, tier: Tier) {
+  update(dt: number, camera: THREE.Vector3, badem: THREE.Vector3 | null, tier: Tier, view: THREE.Camera, riding?: Mover | null) {
     this.t += dt;
     this.ferries.update(dt, this.t);
-    this.trams.update(dt, badem);
-    this.cars.update(dt, badem, camera, Math.min(1050, tier.rLite));
+    this.trams.update(dt, badem, riding);
+    this.cars.update(dt, badem, camera, Math.min(1050, tier.rLite), view, riding);
     this.people.update(dt, camera, badem);
     this.gulls.update(dt, this.t, badem ?? camera);
     this.cats?.update(dt, camera);

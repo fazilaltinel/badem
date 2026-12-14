@@ -11,6 +11,7 @@ import { Builder } from "../world/geom";
 import { CYL, OCT, place } from "../world/shapes";
 import type { WalkSpace } from "./walks";
 import { edge } from "../world/sections";
+import { Body, RoadSpace } from "./roadSpace";
 import { rankSpaces } from "./parking";
 import { Path, rnd } from "./path";
 import { carGeometry, distantVehicle } from "./vehicles";
@@ -122,6 +123,7 @@ interface Set { kind: Kind; mesh: THREE.InstancedMesh; taxi?: THREE.InstancedMes
 
 export class Dressing {
   readonly group = new THREE.Group();
+  readonly traffic = new RoadSpace();
   /** Whether street furniture (a bench, bin, shelter, kiosk or tea table) stands within r metres of (x, z). */
   occupied: (x: number, z: number, r: number) => boolean = () => false;
   /** static collision triangles (positions only) for Physics */
@@ -223,7 +225,13 @@ export class Dressing {
         }
       }
       const yaw = along ? Math.atan2(D.x, D.z) : Math.atan2(-nx * Math.sign(off), -nz * Math.sign(off));
-      items[k].push(x, ground ? ground(x, z) : P.y, z, yaw);
+      const y = ground ? ground(x, z) : P.y;
+      if (k === "car") {
+        const b = new Body("parked", 0.99, 2.18);
+        if (!this.traffic.free(b, x, y, z, yaw, 0.2)) return false;
+        this.traffic.place(b, x, y, z, yaw);
+      }
+      items[k].push(x, y, z, yaw);
       // (a parked car lies along the slope of the street: level, its ends would float or dig in on a hill)
       if (k === "car") carPitch.push(-Math.asin(THREE.MathUtils.clamp(D.y, -1, 1)));
       return true;

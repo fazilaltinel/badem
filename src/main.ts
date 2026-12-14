@@ -415,7 +415,7 @@ async function main() {
       life = new Life(idx, roads.profiles, facade, quality.tier, `${import.meta.env.BASE_URL}models/badem.glb`, walks, terrain.height, (x, z) => {
         const inBox = x >= idx.box.x0 && x <= idx.box.x1 && z >= idx.box.z0 && z <= idx.box.z1;
         return inBox ? !!land?.(x, z) : !!outer?.isLand(x, z);
-      }, dressing!.occupied, ground.height);
+      }, dressing!.occupied, ground.height, dressing!.traffic);
       scene.add(life.group);
       if (heroes) { const h = heroes; life.people.pavement = (x, z) => h.pavement(x, z); }
     },
@@ -469,7 +469,7 @@ renderer.setAnimationLoop(() => {
     const f = game?.active ? game.position : controls.target;
     dressing.update(f, game?.active ? 0 : camera.position.distanceTo(controls.target) * 0.7);
   }
-  life?.update(dt, camera.position, game?.active ? game.position : null, quality.tier);
+  life?.update(dt, camera.position, game?.active ? game.position : null, quality.tier, camera, game?.riding);
   swans?.update(dt, clock.elapsedTime, game?.active ? game.position : null);
   auto?.update(dt);
   play?.tick(dt, camera.position);

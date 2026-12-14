@@ -4,7 +4,7 @@ import { hallPlan } from "../world/buildings";
 import type { BuildingRec, CityIndex } from "../world/data";
 import { pointIn } from "../world/footprint";
 import type { RoadProfile } from "../world/ground";
-import type { Lanes } from "../world/lanes";
+import { Lanes } from "../world/lanes";
 import { edge, sectionNormals } from "../world/sections";
 import { KIND, STYLE } from "../world/styles";
 import { ROAD, type Streets } from "../world/streets";
@@ -19,6 +19,7 @@ export interface Walk { prof: RoadProfile; path: Path; side: number; start: numb
 export class WalkSpace {
   private buildings = new Map<number, Block[]>();
   private runs: Walk[] = [];
+  private tracks?: Lanes;
 
   constructor(private lanes: Lanes) {}
 
@@ -51,6 +52,12 @@ export class WalkSpace {
       this.index(recs.slice(i, i + 512));
       if (performance.now() >= deadline) await next();
     }
+    // A tram can share a pedestrian street. Reserve the swept width
+    // along its rails and keep walking routes on either side of it.
+    const rails = profiles.filter(p => p.c === ROAD.tram);
+    if (rails.length) this.tracks = new Lanes(rails.map(p => ({
+      ...p, c: ROAD.street, plo: p.pts.map(() => -1.5), phi: p.pts.map(() => 1.5),
+    })));
     for (let i = 0; i < profiles.length; i += 32) {
       this.addRoutes(profiles.slice(i, i + 32));
       if (performance.now() >= deadline) await next();
@@ -84,6 +91,11 @@ export class WalkSpace {
 
   clear(x: number, y: number, z: number, bridge = false, buffer = false) {
     if (this.lanes.contains(x, z, bridge, buffer ? 0.5 : 0.4)) return false;
+    if (this.tracks?.contains(x, z, bridge, buffer ? 0.5 : 0.4)) return false;
+    return this.clearOfWalls(x, y, z, buffer);
+  }
+
+  clearOfWalls(x: number, y: number, z: number, buffer = false) {
     const list = this.buildings.get(key(x, z));
     if (list) for (const block of list) {
       if (x < block.x0 || x > block.x1 || z < block.z0 || z > block.z1) continue;
@@ -108,7 +120,10 @@ export class WalkSpace {
       if (street && prof.bridge) continue;
       const normals = street && prof.section && !prof.hero ? sectionNormals(prof) : null;
       const offset = normals ? 0.85 : prof.hw + (prof.hero ? 1.4 : 0.85);
-      for (const side of street ? [-offset, offset] : [0]) {
+      const shared = !street && prof.c === ROAD.ped && prof.hw >= 2.6 &&
+        prof.pts.some(([x, z]) => this.tracks?.contains(x, z, prof.bridge));
+      const flank = Math.max(2.35, prof.hw * 0.57);
+      for (const side of street ? [-offset, offset] : shared ? [-flank, flank] : [0]) {
         let path = Path.fromProfile(prof);
         if (normals) {
           // On a tapered street measure the walk from the kerb, so a narrow

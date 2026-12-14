@@ -1,5 +1,6 @@
 // Dimensions follow the decks that Badem can land on. Local +z is the front.
 import * as THREE from "three";
+import { painted } from "../world/instances";
 import { Builder, type V3 } from "../world/geom";
 import { CYL, place } from "../world/shapes";
 
@@ -58,8 +59,11 @@ export function carGeometry(hatch = false, taxi = false) {
     b.box(0, 1.394, -0.28, 1, 0, 0.274, 0.024, 0.099, trim);
     b.box(0, 1.457, -0.28, 1, 0, 0.231, 0.059, 0.078, C("#ffca42"));
   }
+  const wheelStart = b.pos.length / 3;
   wheels(b, 0.88, 1.35, 0.32);
-  return b.build();
+  const g = b.build();
+  g.userData.wheelStart = wheelStart;
+  return g;
 }
 
 export function busGeometry() {
@@ -81,8 +85,11 @@ export function busGeometry() {
     for (const s of [-1, 1]) b.box(-1.302, 1.53, z + s * 0.283, 1, 0, 0.011, 1.047, 0.236, glass);
   }
   for (let j = 0; j < 5; j++) b.box(0, 0.74 + j * 0.1, -6.012, 1, 0, 0.68, 0.024, 0.011, steel);
+  const wheelStart = b.pos.length / 3;
   wheels(b, 1.25, 3.67, 0.5);
-  return b.build();
+  const g = b.build();
+  g.userData.wheelStart = wheelStart;
+  return g;
 }
 
 export function distantVehicle(bus: boolean) {
@@ -91,4 +98,35 @@ export function distantVehicle(bus: boolean) {
   b.box(0, h / 2 + 0.064, 0, 1, 0, w, h / 2, d, paint);
   b.box(0, h + (bus ? 0.77 : 0.26), -0.1, 1, 0, w * 0.91, bus ? 0.74 : 0.22, d * (bus ? 0.98 : 0.54), glass, paint);
   return b.build();
+}
+
+// One motion attribute per near instance. The wheels and brake lamps remain
+// in the body batch, with no per-wheel draw calls or extra light sources.
+export function movingPaint(g: THREE.BufferGeometry, capacity: number, bus: boolean) {
+  const parts = new Int8Array(g.attributes.position.count);
+  const col = g.attributes.color;
+  for (let i = 0; i < parts.length; i++) {
+    if (i >= g.userData.wheelStart) parts[i] = 1;
+    else if (col.getX(i) > 0.35 && col.getY(i) < 0.05 && col.getZ(i) < 0.05) parts[i] = 2;
+  }
+  g.setAttribute("part", new THREE.BufferAttribute(parts, 1));
+  g.setAttribute("motion", new THREE.InstancedBufferAttribute(new Float32Array(3 * capacity), 3).setUsage(THREE.DynamicDrawUsage));
+  const mat = painted.clone();
+  mat.customProgramCacheKey = () => bus ? "movingBus" : "movingCar";
+  mat.onBeforeCompile = (shader, renderer) => {
+    painted.onBeforeCompile(shader, renderer);
+    shader.vertexShader = "attribute float part; attribute vec3 motion; varying float brake;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      brake = part > 1.5 ? motion.z : 0.;
+      if (part == 1.) {
+        vec2 hub = vec2(${bus ? "0.5" : "0.32"}, sign(position.z) * ${bus ? "3.67" : "1.35"});
+        transformed.yz = hub + mat2(motion.x, motion.y, -motion.y, motion.x) * (position.yz - hub);
+      }
+    `);
+    shader.fragmentShader = "varying float brake;\n" + shader.fragmentShader.replace("#include <emissivemap_fragment>", `
+      #include <emissivemap_fragment>
+      totalEmissiveRadiance += vec3(1.45, 0.045, 0.012) * brake;
+    `);
+  };
+  return mat;
 }

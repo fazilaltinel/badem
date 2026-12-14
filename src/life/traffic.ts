@@ -1,15 +1,16 @@
 // The T1 tram on its OSM tracks, and cars, yellow taxis and İETT buses wandering the street network.
 // Traffic keeps to the right and stops for Badem when she is in the way.
 import * as THREE from "three";
-import { driveableRuns } from "../world/sections";
-import { laneCount, type RoadProfile } from "../world/ground";
+import { Network, routePose, type Route, type Street } from "./driving";
+import { Body, RoadSpace } from "./roadSpace";
+import type { RoadProfile } from "../world/ground";
 import { Builder } from "../world/geom";
 import { batch, shade, upload } from "../world/instances";
-import { busGeometry, carGeometry, distantVehicle } from "./vehicles";
+import { busGeometry, carGeometry, distantVehicle, movingPaint } from "./vehicles";
 import { CYL, place } from "../world/shapes";
 import { moverId, type Mover } from "./mover";
 import { chain, Path, rnd } from "./path";
-import { audio } from "../audio/audio";
+type Sound = (name: "beep" | "tram", at: THREE.Vector3) => void;
 
 const C = (h: string) => new THREE.Color(h);
 const ROAD = { main: 0, street: 1, tram: 5 };
@@ -89,7 +90,7 @@ function nostalgicTram(): THREE.BufferGeometry {
 }
 
 interface Track { path: Path; dir: 1 | -1 | 0; pair: Track | null } // dir 0: a single track, run both ways
-interface Tram { track: Track; path: Path; s: number; dir: 1 | -1; speed: number; wait: number; nextStop: number; mods: THREE.Mesh[]; movers: Mover[]; blocked?: boolean }
+interface Tram { bodies: Body[]; track: Track; path: Path; s: number; dir: 1 | -1; speed: number; wait: number; nextStop: number; mods: THREE.Mesh[]; movers: Mover[]; blocked?: boolean }
 
 /** The point of a path nearest to p, and its distance along the path. */
 function nearestOn(path: Path, p: THREE.Vector3): { s: number; p: THREE.Vector3 } {
@@ -114,7 +115,7 @@ export class Trams {
   private q = new THREE.Vector3();
   private d = new THREE.Vector3();
 
-  constructor(profiles: RoadProfile[], material: THREE.Material) {
+  constructor(profiles: RoadProfile[], material: THREE.Material, private space = new RoadSpace(), private sound?: Sound) {
     const lines = chain(profiles.filter((p) => p.c === ROAD.tram).map((p) => p.pts.map(([x, z], i) => new THREE.Vector3(x, p.ys[i], z))), 2)
       .map((pts) => new Path(pts)).filter((p) => p.length > 700);
     // The T1 is mapped as two tracks, one for each direction. Pair each track with the one running
@@ -166,24 +167,40 @@ export class Trams {
           movers.push(mv);
           this.movers.push(mv);
         }
-        this.trams.push({ track, path, s: MOD * nm + ((k + r()) / n) * (path.length - 2 * MOD * nm), dir: track.dir || (r() < 0.5 ? 1 : -1), speed: 0, wait: 0, nextStop: 300 + r() * 300, mods, movers });
+        const bodies = mods.map(() => {
+          const body = new Body("tram", old ? 1.21 : 1.38, MOD / 2, movers[0].id);
+          body.priority = 4;
+          return body;
+        });
+        this.trams.push({ bodies, track, path, s: MOD * nm + ((k + r()) / n) * (path.length - 2 * MOD * nm), dir: track.dir || (r() < 0.5 ? 1 : -1), speed: 0, wait: 0, nextStop: 300 + r() * 300, mods, movers });
       }
     }
+    // A mapped terminal may also carry a parked vehicle. Only start
+    // trains whose complete footprints fit, including all trailing modules.
+    this.trams = this.trams.filter(t => {
+      if (this.pose(t, true)) { this.pose(t, false); return true; }
+      this.group.remove(...t.mods);
+      for (const mv of t.movers) this.movers.splice(this.movers.indexOf(mv), 1);
+      return false;
+    });
   }
 
-  update(dt: number, badem: THREE.Vector3 | null) {
+  update(dt: number, badem: THREE.Vector3 | null, riding?: Mover | null) {
     for (const t of this.trams) {
       const L = MOD * t.mods.length;
       t.path.sample(t.s, this.p, this.d);
       if (t.dir < 0) this.d.negate();
-      const blocked = inTheWay(this.p, this.d, badem, 9, 1.8);
+      const blocked = !(riding && t.movers.includes(riding)) && inTheWay(this.p, this.d, badem, 9, 1.8);
       let target = 8;
-      if (t.wait > 0) { t.wait -= dt; target = 0; if (t.wait <= 0) audio.play("tram", this.p); }
-      if (blocked) { target = 0; if (!t.blocked) audio.play("tram", this.p); }
+      if (t.wait > 0) { t.wait -= dt; target = 0; if (t.wait <= 0) this.sound?.("tram", this.p); }
+      if (blocked) { target = 0; if (!t.blocked) this.sound?.("tram", this.p); }
       t.blocked = blocked;
-      const toEnd = t.dir > 0 ? t.path.length - t.s : t.s - L;
+      const lead = t.bodies[0];
+      if (Number.isFinite(lead.cell)) target = Math.min(target, this.space.limit(lead, target));
+      const toEnd = t.dir > 0 ? t.path.length - t.s : t.s;
       if (toEnd < 40 || t.nextStop < 40) target = Math.min(target, 1.5 + Math.min(toEnd, t.nextStop) * 0.15);
       t.speed += (target - t.speed) * (1 - Math.exp(-(target < t.speed ? 2.2 : 0.8) * dt));
+      const oldS = t.s, oldTrack = t.track, oldDir = t.dir, oldStop = t.nextStop, oldWait = t.wait;
       const step = t.speed * dt;
       t.s += t.dir * step;
       t.nextStop -= step;
@@ -201,23 +218,41 @@ export class Trams {
           const s = nearestOn(pair.path, this.p).s;
           t.s = t.dir > 0 ? Math.max(s, L) : Math.min(s, pair.path.length - L);
         } else {
-          t.s = Math.min(Math.max(t.s, lo), hi);
+          // On a single line, the trailing end becomes the new front.
+          t.s = Math.min(Math.max(t.s, lo), hi) - t.dir * L;
           t.dir = (t.dir * -1) as 1 | -1;
         }
       }
-      // modules trail behind the front along the track
-      const nm = t.mods.length;
-      for (let m = 0; m < nm; m++) {
-        const sm = t.s - t.dir * (m + 0.5) * MOD;
-        t.path.sample(sm - t.dir * MOD * 0.45, this.p);
-        t.path.sample(sm + t.dir * MOD * 0.45, this.q);
-        const mesh = t.mods[m];
-        mesh.position.addVectors(this.p, this.q).multiplyScalar(0.5);
-        const dx = this.q.x - this.p.x, dz = this.q.z - this.p.z, dy = this.q.y - this.p.y;
-        mesh.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz) + (nm > 1 && m === nm - 1 ? Math.PI : 0), 0, "YXZ");
-        mesh.updateMatrix();
+      // Check the entire train before committing any module on a bend.
+      if (!this.pose(t, true)) {
+        t.track = oldTrack; t.path = oldTrack.path; t.s = oldS; t.dir = oldDir;
+        t.speed = 0; t.nextStop = oldStop; t.wait = oldWait;
       }
+      this.pose(t, false);
     }
+  }
+
+  private pose(t: Tram, test: boolean) {
+    // Modules trail behind the front along the track.
+    const nm = t.mods.length;
+    for (let m = 0; m < nm; m++) {
+      const sm = t.s - t.dir * (m + 0.5) * MOD;
+      t.path.sample(sm - t.dir * MOD * 0.45, this.p);
+      t.path.sample(sm + t.dir * MOD * 0.45, this.q);
+      const dx = this.q.x - this.p.x, dz = this.q.z - this.p.z, dy = this.q.y - this.p.y;
+      const yaw = Math.atan2(dx, dz);
+      this.p.lerp(this.q, 0.5);
+      if (test) {
+        if (!this.space.free(t.bodies[m], this.p.x, this.p.y, this.p.z, yaw, 0.03)) return false;
+        continue;
+      }
+      this.space.place(t.bodies[m], this.p.x, this.p.y, this.p.z, yaw, t.speed);
+      const mesh = t.mods[m];
+      mesh.position.copy(this.p);
+      mesh.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), yaw + (nm > 1 && m === nm - 1 ? Math.PI : 0), 0, "YXZ");
+      mesh.updateMatrix();
+    }
+    return true;
   }
 }
 
@@ -225,162 +260,224 @@ export class Trams {
 export const CAR_COLORS = ["#f2c400", "#f2c400", "#f2c400", "#e8e8e8", "#c9ccd0", "#2a2d33", "#7a1f1f", "#2f4d6b", "#8a8d91", "#f4f4f2", "#3d5a40"].map(C);
 const BUS_COLORS = ["#2f6fb5", "#c8302a", "#3b8c5a"].map(C); // İETT liveries (colour of the lower body)
 
-interface Car { e: number; lane: number; dir: 1 | -1; s: number; speed: number; max: number; bus: boolean; color: THREE.Color; mv: Mover; blocked?: boolean }
+interface Car {
+  home: Street; route: Route; lane: number; s: number; speed: number; max: number; bus: boolean;
+  color: THREE.Color; mv: Mover; body: Body; blocked: boolean; brake: boolean; roll: number; wait: number;
+}
 
 export class Cars {
   readonly group = new THREE.Group();
-  get movers(): Mover[] { return this.cars.map((c) => c.mv); }
+  readonly movers: Mover[] = [];
   private cars: Car[] = [];
-
-  /** The n cars nearest `p` within r metres: where they are, how fast they go (0…1 of their top speed), buses. */
-  nearest(p: THREE.Vector3, r: number, n: number): { pos: THREE.Vector3; speed: number; bus: boolean }[] {
-    const out: { pos: THREE.Vector3; speed: number; bus: boolean; d: number }[] = [];
-    for (const c of this.cars) {
-      const q = c.mv.position;
-      if (Math.abs(q.x - p.x) > r || Math.abs(q.z - p.z) > r) continue;
-      const d = q.distanceTo(p);
-      if (d < r) out.push({ pos: q, speed: c.speed / c.max, bus: c.bus, d });
-    }
-    return out.sort((a, b) => a.d - b.d).slice(0, n);
-  }
-  private band = new THREE.Vector2();
-  private edges: { path: Path; start: number; road: RoadProfile; a: string; b: string; c: number; oneway: boolean; lanes: number; park: boolean; hero: boolean }[] = [];
-  private nodes = new Map<string, number[]>();
+  private network: Network;
+  private random = rnd(1923);
   private shadows: THREE.InstancedMesh;
   private bodies: THREE.InstancedMesh[];
-  private m = new THREE.Matrix4();
-  private qt = new THREE.Quaternion();
   private p = new THREE.Vector3();
   private d = new THREE.Vector3();
   private one = new THREE.Vector3(1, 1, 1);
   private eul = new THREE.Euler();
+  private qt = new THREE.Quaternion();
+  private shadow = new THREE.Matrix4();
+  private junctions = new Map<string, Car>();
+  private frustum = new THREE.Frustum();
+  private bounds = new THREE.Sphere();
+  private projection = new THREE.Matrix4();
 
-  constructor(profiles: RoadProfile[], k: number, centres: [number, number][] = [], private terrain?: (x: number, z: number) => number) {
-    const key = (x: number, z: number) => `${Math.round(x / 2)},${Math.round(z / 2)}`;
-    for (const p of profiles) {
-      if ((p.c !== ROAD.main && p.c !== ROAD.street) || p.total < 8) continue;
-      const lanes = laneCount(p);
-      for (const [start, end] of driveableRuns(p)) {
-        const a = key(...p.pts[start]), b = key(...p.pts[end]);
-        const path = p.hasPinch ? new Path(p.pts.slice(start, end + 1).map(([x, z], j) => new THREE.Vector3(x, p.ys[start + j], z))) : Path.fromProfile(p);
-        const i = this.edges.push({ path, start, road: p, a, b, c: p.c, oneway: p.oneway, lanes, park: !!p.park && p.oneway && lanes > 1, hero: !!p.hero }) - 1;
-        for (const k of [a, b]) { const l = this.nodes.get(k); if (l) l.push(i); else this.nodes.set(k, [i]); }
-      }
-    }
-    // as many cars as the city's roads carry: about 7 per km of main road and 2 per km of street (× k)
-    let mainKm = 0, streetKm = 0;
-    for (const e of this.edges) { if (e.c === ROAD.main) mainKm += e.path.length / 1000; else streetKm += e.path.length / 1000; }
-    const count = Math.round((mainKm * 9 + streetKm * 2) * k);
-    // busier in the centres (the sights): a big avenue there carries far more than one at the edge of town
-    const weights = this.edges.map((e) => {
-      const m = e.path.length / 2, p = new THREE.Vector3();
-      e.path.sample(m, p);
-      const near = centres.length ? Math.min(...centres.map(([x, z]) => Math.hypot(x - p.x, z - p.z))) : 1e9;
-      return e.path.length * (e.c === ROAD.main ? 3 : 1) * (1 + 6 * Math.exp(-near / 450));
+  constructor(profiles: RoadProfile[], k: number, centres: [number, number][] = [], terrain?: (x: number, z: number) => number,
+    readonly space = new RoadSpace(), private sound?: Sound) {
+    this.network = new Network(profiles, terrain);
+    const { streets } = this.network, r = this.random;
+    let total = 0, count = 0;
+    const hero: Street[] = [];
+    const sums = streets.map(s => {
+      const main = s.road.c === ROAD.main;
+      count += s.length * (main ? 9 : 2) * k / 1000;
+      if (s.road.hero) for (let n = Math.round(s.length * 0.035 * k); n > 0; n--) hero.push(s);
+      const [x, z] = s.road.pts[(s.start + s.end) >> 1];
+      let near = Infinity;
+      for (const [cx, cz] of centres) near = Math.min(near, (x - cx) ** 2 + (z - cz) ** 2);
+      return total += s.length * (main ? 3 : 1) * (1 + 6 * Math.exp(-Math.sqrt(near) / 450));
     });
-    const total = weights.reduce((a, b) => a + b, 0);
-    const r = rnd(1923);
-    const pick = () => { let x = r() * total; for (let i = 0; i < weights.length; i++) if ((x -= weights[i]) <= 0) return i; return 0; };
-    let nCar = 0, nBus = 0;
-    // and the hero streets, among the busiest in town, get theirs on top: about 35 cars a kilometre
-    const heroE = this.edges.map((e, i) => [e, i] as const).filter(([e]) => e.hero);
-    const heroCars: number[] = [];
-    for (const [e, i] of heroE) for (let n = Math.round((e.path.length / 1000) * 35 * k); n > 0; n--) heroCars.push(i);
-    for (let i = 0; i < count + heroCars.length; i++) {
-      const e = i < count ? pick() : heroCars[i - count];
-      const bus = this.edges[e].c === ROAD.main && r() < 0.12;
-      const main = this.edges[e].c === ROAD.main;
+    const pick = () => {
+      const x = r() * total;
+      let lo = 0, hi = streets.length - 1;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (sums[m] <= x) lo = m + 1; else hi = m; }
+      return streets[lo];
+    };
+    let buses = 0;
+    // Give the busiest streets first choice of safe spawn points. Use a
+    // bounded number of retries even when a short street is already full.
+    for (let i = 0; i < Math.round(count) + hero.length; i++) {
+      let street = hero[i] ?? pick();
+      const bus = street.bus && r() < 0.12, lane = Math.floor(r() * 4);
+      const id = moverId(), body = new Body(bus ? "bus" : "car", bus ? 1.32 : 0.99, bus ? 6.06 : 2.18, id);
+      const colors = bus ? BUS_COLORS : CAR_COLORS;
       const mv: Mover = {
-        id: moverId(), kind: "car", matrix: new THREE.Matrix4(), position: new THREE.Vector3(),
+        id, kind: "car", matrix: new THREE.Matrix4(), position: new THREE.Vector3(),
         boxes: bus ? [{ half: [1.25, 1.35, 6.0], at: [0, 1.65, 0] }] : [{ half: [0.88, 0.32, 2.15], at: [0, 0.62, 0] }, { half: [0.8, 0.24, 1.15], at: [0, 1.12, -0.2] }],
       };
-      if (bus) nBus++; else nCar++;
-      this.cars.push({ e, lane: Math.floor(r() * 4), dir: this.edges[e].oneway || r() < 0.5 ? 1 : -1, s: r() * this.edges[e].path.length, speed: 0, max: (main ? 9 : 5.5) * (0.8 + r() * 0.4) * (bus ? 0.8 : 1), bus, color: CAR_COLORS[0], mv });
-    }
-    for (const c of this.cars) {
-      const colors = c.bus ? BUS_COLORS : CAR_COLORS;
-      c.color = colors[Math.floor(r() * colors.length)];
+      for (let j = 0; j < 12; j++) {
+        if (j >= 3) street = pick();
+        if (bus && !street.bus) continue;
+        const route = this.network.route(street, street.road.oneway || r() < 0.5, lane, bus);
+        const pad = bus ? 9.5 : 5.25;
+        if (route.path.length < pad * 2) continue;
+        const s = pad + r() * (route.path.length - 2 * pad);
+        routePose(route, s, bus, this.p, this.d);
+        if (!this.clear(body, 0.6)) continue;
+        const c: Car = { home: street, route, lane, s, body, mv, bus, speed: 0, wait: 0, blocked: false, brake: false, roll: 0,
+          max: (bus ? 0.8 : 1) * (0.8 + r() * 0.4), color: colors[Math.floor(r() * colors.length)] };
+        this.commit(c);
+        this.cars.push(c); this.movers.push(mv);
+        if (bus) buses++;
+        break;
+      }
     }
     this.shadows = shade(this.group, Math.max(1, this.cars.length));
     this.bodies = [carGeometry(), carGeometry(true), carGeometry(false, true), busGeometry(), distantVehicle(false), distantVehicle(true)]
       .map((geometry, i) => {
-        const mesh = batch(this.group, geometry, Math.max(1, i === 3 || i === 5 ? nBus : nCar));
+        const capacity = Math.max(1, i === 3 || i === 5 ? buses : this.cars.length - buses);
+        const mesh = batch(this.group, geometry, capacity, i < 4 ? movingPaint(geometry, capacity, i === 3) : undefined);
         mesh.castShadow = i < 4;
         return mesh;
       });
   }
 
-  private respawn(): number {
-    for (let t = 0; t < 20; t++) { const i = Math.floor(Math.random() * this.edges.length); if (this.edges[i].path.length > 40) return i; }
-    return 0;
+  private clear(b: Body, margin = 0.08) {
+    return this.space.free(b, this.p.x, this.p.y, this.p.z, Math.atan2(this.d.x, this.d.z), margin);
   }
 
-  update(dt: number, badem: THREE.Vector3 | null, camera: THREE.Vector3, range: number) {
+  private commit(c: Car) {
+    const yaw = Math.atan2(this.d.x, this.d.z);
+    c.body.priority = c.route.street.road.c === ROAD.main ? 2 : 1;
+    this.space.place(c.body, this.p.x, this.p.y, this.p.z, yaw, c.speed);
+    this.eul.set(-Math.asin(THREE.MathUtils.clamp(this.d.y, -1, 1)), yaw, 0, "YXZ");
+    c.mv.matrix.compose(this.p, this.qt.setFromEuler(this.eul), this.one);
+    c.mv.position.copy(this.p);
+  }
+
+  // A route can end at the city boundary or a pinch point. Return to the
+  // original street only when both poses are off camera and clear of Badem.
+  private recycle(c: Car, camera: THREE.Vector3, cat: THREE.Vector3 | null, view?: THREE.Camera) {
+    c.wait = 7;
+    const unseen = (p: THREE.Vector3) => {
+      if (cat && cat.distanceToSquared(p) < 36 ** 2) return false;
+      if (!view) return p.distanceToSquared(camera) > 60 ** 2;
+      this.bounds.set(p, c.body.length + 1);
+      return p.distanceToSquared(camera) > 32 ** 2 && !this.frustum.intersectsSphere(this.bounds);
+    };
+    if (!unseen(c.mv.position)) return;
+    const street = c.home;
+    for (let i = 0; i < 5; i++) {
+      const route = this.network.route(street, street.road.oneway || this.random() < 0.5, c.lane, c.bus);
+      const pad = c.bus ? 9.5 : 5.25;
+      if (route.path.length < pad * 2) continue;
+      const s = pad + this.random() * (route.path.length - pad * 2);
+      routePose(route, s, c.bus, this.p, this.d);
+      if (!unseen(this.p) || !this.clear(c.body, 1.3)) continue;
+      c.s = s; c.route = route; c.wait = 0; c.speed = 0; c.brake = false;
+      this.commit(c);
+      return;
+    }
+  }
+
+  private advance(c: Car, dt: number, cat: THREE.Vector3 | null) {
+    const { body, route, bus } = c;
+    const remaining = route.path.length - c.s;
+    const turn = route.turn;
+    const yielding = turn && this.junctions.get(route.exit) !== c && c.s < turn.at;
+    let target = c.max * (body.priority === 2 ? 9 : 5.5);
+    if (turn) target = Math.min(target, Math.sqrt(turn.limit ** 2 + 6 * Math.max(0, turn.at - c.s)));
+    else if (route.planned) target = Math.min(target, Math.sqrt(7 * Math.max(0, remaining - body.length - 0.5)));
+    if (yielding) target = Math.min(target, Math.sqrt(7 * Math.max(0, remaining - body.length - 7)));
+    this.d.set(body.dx, 0, body.dz);
+    const blocked = inTheWay(c.mv.position, this.d, cat, body.length + 3 + c.speed * 1.25, body.width + 0.55);
+    if (blocked && !c.blocked && this.random() < 0.6) this.sound?.("beep", c.mv.position);
+    c.blocked = blocked;
+    target = blocked ? 0 : this.space.limit(body, target);
+    // A straight-line prediction can see a parked car beyond a tight bend.
+    // Inch along the actual curve, still testing the full footprint below.
+    if (!blocked && !yielding && c.wait > 2 && (turn || remaining > body.length + 1)) target = Math.max(target, 0.45);
+    c.brake = target < c.speed - 0.2 || target < 0.2;
+    const speed = c.speed + THREE.MathUtils.clamp(target - c.speed, -(blocked ? 9 : 5) * dt, (bus ? 1.55 : 2.6) * dt);
+    const distance = speed * dt;
+    let s = c.s + distance;
+    routePose(route, s, bus, this.p, this.d);
+    const tooClose = cat && Math.abs(cat.y - this.p.y) < 1.1 &&
+      Math.abs((cat.x - this.p.x) * this.d.z - (cat.z - this.p.z) * this.d.x) < body.width + 0.29 &&
+      Math.abs((cat.x - this.p.x) * this.d.x + (cat.z - this.p.z) * this.d.z) < body.length + 0.38;
+    if (!distance || tooClose || !this.clear(body)) {
+      body.speed = c.speed = 0;
+      c.brake = true;
+      c.wait += dt;
+      return;
+    }
+    if (turn && s >= turn.at + turn.path.length) {
+      s = turn.resume + s - turn.at - turn.path.length;
+      c.route = turn.next;
+    }
+    c.wait = speed < 0.5 ? c.wait + dt : 0; c.speed = speed; c.s = s;
+    c.roll = (c.roll + distance / (bus ? 0.5 : 0.32)) % (2 * Math.PI);
+    this.commit(c);
+  }
+
+  nearest(p: THREE.Vector3, r: number, n: number) {
+    const out: { pos: THREE.Vector3; speed: number; bus: boolean; d: number }[] = [];
+    for (const c of this.cars) {
+      const q = c.mv.position;
+      if (Math.abs(q.x - p.x) > r || Math.abs(q.z - p.z) > r) continue;
+      const d = q.distanceTo(p);
+      if (d < r) out.push({ pos: q, speed: c.speed / (c.max * (c.body.priority === 2 ? 9 : 5.5)), bus: c.bus, d });
+    }
+    return out.sort((a, b) => a.d - b.d).slice(0, n);
+  }
+
+  update(dt: number, badem: THREE.Vector3 | null, camera: THREE.Vector3, range: number, view?: THREE.Camera, riding?: Mover | null) {
+    if (view) this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse));
+    // Admit one approach at a time where lanes converge. Decide before
+    // advancing so a car already turning has priority over both queues.
+    this.junctions.clear();
+    for (const c of this.cars) {
+      const { route, s } = c;
+      const left = route.path.length - s;
+      if (left > 25 || camera.distanceToSquared(c.mv.position) > (range + 45) ** 2) continue;
+      if (!route.planned) this.network.plan(route, c.lane, c.bus, this.random);
+      if (!route.turn) continue;
+      const first = this.junctions.get(route.exit);
+      if (!first || left < first.route.path.length - first.s) this.junctions.set(route.exit, c);
+    }
     this.shadows.count = 0;
     for (const mesh of this.bodies) mesh.count = 0;
     for (const c of this.cars) {
-      const e = this.edges[c.e];
-      e.path.sample(c.s, this.p, this.d);
-      if (c.dir < 0) this.d.negate();
-      const blocked = inTheWay(this.p, this.d, badem, c.bus ? 11 : 7, 2.2);
-      if (blocked && !c.blocked && Math.random() < 0.6) audio.play("beep", this.p); // "a cat in the road!"
-      c.blocked = blocked;
-      const target = blocked ? 0 : c.max;
-      c.speed += (target - c.speed) * (1 - Math.exp(-(target < c.speed ? 4 : 1) * dt));
-      c.s += c.dir * c.speed * dt;
-      if (c.s < 0 || c.s > e.path.length) {
-        // at a junction: carry on into another street (or turn round at a dead end)
-        const node = c.s < 0 ? e.a : e.b;
-        const over = c.s < 0 ? -c.s : c.s - e.path.length;
-        // never into a one-way street against its direction
-        const options = (this.nodes.get(node) ?? []).filter((i) => i !== c.e && (!this.edges[i].oneway || this.edges[i].a === node));
-        if (options.length) {
-          const n = options[Math.floor(Math.random() * options.length)];
-          const ne = this.edges[n];
-          c.e = n;
-          if (ne.a === node) { c.dir = 1; c.s = Math.min(over, ne.path.length); } else { c.dir = -1; c.s = Math.max(ne.path.length - over, 0); }
-        } else if (!e.oneway) { c.dir = (c.dir * -1) as 1 | -1; c.s = Math.min(Math.max(c.s, 0), e.path.length); }
-        else { c.e = this.respawn(); c.dir = 1; c.s = 0; } // a one-way that leads nowhere followable: carry on from another street
+      let d2 = camera.distanceToSquared(c.mv.position);
+      if (d2 > (range + 45) ** 2) continue;
+      if (dt > 0) {
+        this.advance(c, Math.min(dt, 0.1), c.mv === riding ? null : badem);
+        if (c.mv !== riding && (c.wait > 8 || c.mv.position.distanceToSquared(camera) > (range + 45) ** 2)) {
+          this.recycle(c, camera, badem, view);
+          d2 = camera.distanceToSquared(c.mv.position);
+        }
       }
-      const ee = this.edges[c.e];
-      ee.path.sample(c.s, this.p, this.d);
-      if (c.dir < 0) this.d.negate();
-      // in a lane of the free part of the road (a footway or tram track mapped alongside can cover its
-      // edge): one-way streets use all their lanes, two-way ones the right-hand half
-      const { road, path, lanes } = ee;
-      const { x: left, y: right } = path.laneEdges(road, c.s, this.band, ee.start);
-      const mid = Math.round(lanes / 2);
-      const first = ee.oneway || c.dir < 0 ? 0 : mid;
-      const end = ee.oneway ? lanes - Number(ee.park) : c.dir > 0 ? lanes : mid;
-      const lane = first + c.lane % Math.max(1, end - first);
-      const room = c.bus ? 1.35 : 1.05;
-      let off = lanes === 1 ? (left + right) / 2 : left + (right - left) * (lane + 0.5) / lanes;
-      // Leave a car's width at the left kerb on streets with parallel parking.
-      if (ee.oneway && lanes === 1 && ee.c === ROAD.street && road.hw >= 2.2)
-        off += THREE.MathUtils.clamp((right - left - 2.2) / 2, 0, 1);
-      off = right - left < 2 * room ? (left + right) / 2 : THREE.MathUtils.clamp(off, left + room, right - room);
-      const x = this.p.x, z = this.p.z;
-      const lateral = off * c.dir / (Math.hypot(this.d.x, this.d.z) || 1);
-      this.p.x -= this.d.z * lateral; this.p.z += this.d.x * lateral;
-      // Follow the cross-slope at the lane, leaving elevated bridge decks level.
-      if (this.terrain && !road.bridge) this.p.y += this.terrain(this.p.x, this.p.z) - this.terrain(x, z);
-      this.eul.set(-Math.asin(THREE.MathUtils.clamp(this.d.y, -1, 1)), Math.atan2(this.d.x, this.d.z), 0, "YXZ");
-      this.qt.setFromEuler(this.eul);
-      this.m.compose(this.p, this.qt, this.one);
-      c.mv.matrix.copy(this.m);
-      c.mv.position.copy(this.p);
-      const d2 = camera.distanceToSquared(this.p);
       if (d2 > range * range) continue;
       const near = c.bus ? 3 : c.color.equals(CAR_COLORS[0]) ? 2 : c.mv.id % 2;
       const mesh = this.bodies[d2 > Math.min(140, range / 4) ** 2 ? (c.bus ? 5 : 4) : near];
-      mesh.setMatrixAt(mesh.count, this.m);
+      const motion = mesh.geometry.getAttribute("motion");
+      if (motion) motion.setXYZ(mesh.count, Math.cos(c.roll), Math.sin(c.roll), Number(c.brake));
+      mesh.setMatrixAt(mesh.count, c.mv.matrix);
       mesh.setColorAt(mesh.count++, c.color);
       if (d2 < 95 ** 2) {
-        this.m.multiply(place(0, 0.027, 0, c.bus ? 1.91 : 1.31, 1, c.bus ? 7.56 : 2.88));
-        this.shadows.setMatrixAt(this.shadows.count++, this.m);
+        this.shadow.copy(c.mv.matrix).multiply(place(0, 0.027, 0, c.bus ? 1.91 : 1.31, 1, c.bus ? 7.56 : 2.88));
+        this.shadows.setMatrixAt(this.shadows.count++, this.shadow);
       }
     }
     upload(this.shadows);
-    for (const mesh of this.bodies) upload(mesh);
+    for (const mesh of this.bodies) {
+      upload(mesh);
+      const motion = mesh.geometry.getAttribute("motion");
+      if (motion instanceof THREE.InstancedBufferAttribute && mesh.count) {
+        motion.clearUpdateRanges(); motion.addUpdateRange(0, mesh.count * 3); motion.needsUpdate = true;
+      }
+    }
   }
 }

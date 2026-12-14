@@ -6,17 +6,41 @@ between districts. Keep the interface quiet and follow [İznik](DESIGN.md).
 
 ## Current work
 
-Phase 1 is approved for İstanbul and Ankara on `codex/phase-1-streets`, starting at `1e60c7b`.
-That starting point already includes the visual, lighting, landmark and pedestrian passes.
+Phase 2 is implemented for İstanbul and Ankara on `codex/phase-2-traffic`, based on Phase 1
+at `ab99871` on `codex/phase-1-streets`. Phase 3 is next and needs approval.
 Preserve the work across branches. Ask before each further phase, create a fresh branch and
 commit the tested changes there. Never merge or push to `main`. It publishes to badem.city.
+
+### Phase 2 checkpoint
+
+Both cities now share a grid of oriented vehicle footprints. Cars and buses follow offset
+lanes, take curved turns and queue at merges. Parked vehicles, trams, scooters, couriers
+and walkers on checked zebra crossings share that space. Ordinary walks avoid the tram
+tracks. Nearby wheels and brake lamps animate in the existing instanced vehicle batches.
+
+- Run `TRAFFIC_REPORT=1 node --import tsx/esm --test tests/*.test.ts` for the longer
+  checks and `npm run build`. All 18 tests and the build passed. No built asset reached 25 MB.
+- The 90-second runs at 10 Hz sampled 116,368 car and bus positions within 200 m of
+  Kuğulu, Kızılay, Galata Bridge and İstiklal at low and high density. Independent boxes
+  from the vehicle transforms found zero overlaps with other cars, buses, parked cars or
+  trams. All sampled centres were on mapped road surfaces. Traffic was still moving in
+  the final three seconds in each run. The default test uses 25 seconds per run.
+- A separate 60-second simulation checked 105 scooters and couriers in İstanbul and
+  104 in Ankara against the traffic grid. No overlaps were detected. Player steering
+  and every possible junction were outside that check.
+- Checked Kuğulu at 1040 × 650 and İstiklal at 390 × 844 in the desktop browser.
+  Frame rate dipped during the map flight and recovered at street level. Measure loading,
+  sustained frame times, memory and touch controls on physical phones before release.
+- A centre on asphalt does not guarantee every corner of a turning bus clears the kerb.
+  Busy merges can still queue. At disconnected road ends, traffic waits until it can
+  rejoin off camera and away from Badem. Do not invent missing links in the map.
 
 ### Phase 1 checkpoint
 
 Both cities have fitted road widths, raised kerbs and lowered crossings. The map builder
 calculates clearances. Nearby pavement meshes and collision patches load as Badem moves.
-The taxi rank uses checked parking spaces. Cars can still overlap each other, as seen at
-the Kuğulu Park approach. Use that junction as a Phase 2 test after approval.
+The taxi rank uses checked parking spaces. The Kuğulu Park approach exposed the moving
+vehicle overlaps addressed in Phase 2.
 
 - Run `node --import tsx/esm --test tests/*.test.ts` and `npm run build`. All 12 tests
   passed on this branch, including walking up and down both kerbs in Rapier.
