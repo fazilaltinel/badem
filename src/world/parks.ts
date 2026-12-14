@@ -7,110 +7,15 @@ import type { RoadProfile } from "./ground";
 import { Builder, rand, solidGeometry } from "./geom";
 import { CYL, OCT, place } from "./shapes";
 import { pointIn } from "./footprint";
-import { drawFlag, drawPlate, drawSign, Quads, tex, type Shop } from "./hero";
+import { drawFlag, drawPlate } from "./hero";
+import { Quads, tex } from "./atlas";
+import { Storefronts } from "./storefront";
 import { akmBuilding, almanCesmesi, atmPavilion, bigFlagpole, boothWithBed, cicekPasaji, maksem, cisternEntrance, galatasarayGate, ibrahimPasaPalace, republicMonument, stAntoine, taksimMosque, tramStop, tunaliHilmiStatue, tunelLattice, waterTower } from "./monuments";
 import { carGeometry } from "../life/vehicles";
 import { bench } from "./bench";
 import { painted, shade } from "./instances";
 
 const C = (h: string) => new THREE.Color(h);
-/** The cafés and pubs along the park (made-up names) */
-const CAFES: Shop[] = [
-  { n: "KAFE", sub: "KUĞULU", bg: "#2f4a3a", fg: "#f1e4c8" },
-  { n: "PUB", sub: "SINCE 1994", bg: "#1b1b1b", fg: "#e0b13a" },
-  { n: "TATLICI", sub: "KÜNEFE · SÜTLAÇ", bg: "#7a1f1f", fg: "#ffffff" },
-  { n: "KÖFTECİ", sub: "PİYAZ · AYRAN", bg: "#13304f", fg: "#f3e2b0", font: "serif" },
-  { n: "COFFEE", sub: "& BAKERY", bg: "#3b2a20", fg: "#f6e7c8" },
-  { n: "ROCK BAR", bg: "#111111", fg: "#e2382b" },
-  { n: "BİSTRO", sub: "KAHVALTI", bg: "#efe6d4", fg: "#5a2e1a", font: "serif" },
-  { n: "ÇAY BAHÇESİ", bg: "#2e6b3c", fg: "#ffffff" },
-];
-/** The Old City's shops along Divanyolu (made-up names in the spirit of what is there) */
-const OLDCITY: Shop[] = [
-  { n: "BAKLAVA", sub: "& LOKUM", bg: "#1b5e20", fg: "#e8c766" },
-  { n: "LOKUM", sub: "TURKISH DELIGHT", bg: "#c2185b", fg: "#ffffff" },
-  { n: "HALI · KİLİM", sub: "CARPETS", bg: "#7a1f1f", fg: "#f3d9a4", font: "serif" },
-  { n: "DÖNER", sub: "KASAP DÖNER", bg: "#111111", fg: "#f2b632" },
-  { n: "PASTANE", sub: "BÖREK · POĞAÇA", bg: "#f3e6cf", fg: "#6b3b22", font: "serif" },
-  { n: "BOOK SHOP", sub: "KİTAP", bg: "#7d1d1d", fg: "#ffffff" },
-  { n: "DÖVİZ", sub: "USD 37,50 · EUR 40,00", bg: "#0d0d0d", fg: "#ff3b1f" },
-  { n: "KEBAP", sub: "LOKANTA", bg: "#5d3a24", fg: "#f6e7c8" },
-  { n: "HEDİYELİK", sub: "SOUVENIRS", bg: "#1f3a63", fg: "#ffffff" },
-  { n: "ECZANE", bg: "#ffffff", fg: "#d71920" },
-  { n: "KAFE", sub: "TÜRK KAHVESİ", bg: "#3b2a20", fg: "#f6e7c8" },
-  { n: "SERAMİK", sub: "ÇİNİ", bg: "#1565c0", fg: "#ffffff" },
-];
-/** The Arasta Bazaar's shops behind the Blue Mosque */
-const ARASTA: Shop[] = [
-  { n: "HALI · KİLİM", sub: "SINCE 1965", bg: "#5a1a22", fg: "#f3d9a4", font: "serif" },
-  { n: "SERAMİK", sub: "İZNİK ÇİNİ", bg: "#5a1a22", fg: "#9fd3e8", font: "serif" },
-  { n: "HAMAM", sub: "PEŞTEMAL · HAVLU", bg: "#5a1a22", fg: "#ffffff" },
-  { n: "LAMBA", sub: "MOZAİK", bg: "#5a1a22", fg: "#f2c230" },
-  { n: "BAKIR", sub: "COPPER", bg: "#5a1a22", fg: "#e0915a", font: "serif" },
-  { n: "TAKI", sub: "JEWELLERY", bg: "#5a1a22", fg: "#f3e2b0" },
-];
-/** Round Sultanahmet: small hotels, rooftop cafés, restaurants, carpet and souvenir shops */
-const SULTANAHMET: Shop[] = [
-  { n: "OTEL", sub: "BOUTIQUE HOTEL", bg: "#26425e", fg: "#ffffff", font: "serif" },
-  { n: "HOTEL", sub: "SULTANAHMET", bg: "#5a1a22", fg: "#f3e2b0", font: "serif" },
-  { n: "TERRACE", sub: "CAFE · RESTAURANT", bg: "#2e5a3a", fg: "#f6e7c8" },
-  { n: "KÖFTECİ", sub: "1920'DEN BERİ", bg: "#7a1f1f", fg: "#ffffff" },
-  { n: "HALI", sub: "CARPET & KILIM", bg: "#7a1f1f", fg: "#f3d9a4", font: "serif" },
-  { n: "KEBAP", sub: "OCAKBAŞI", bg: "#5d3a24", fg: "#f6e7c8" },
-  { n: "SOUVENIR", sub: "HEDİYELİK", bg: "#1f3a63", fg: "#ffffff" },
-  { n: "LOKUM", sub: "BAKLAVA", bg: "#1b5e20", fg: "#e8c766" },
-  { n: "TÜRK KAHVESİ", bg: "#3b2a20", fg: "#f6e7c8", font: "serif" },
-  { n: "HAMAM", sub: "TURKISH BATH", bg: "#13304f", fg: "#f3e2b0", font: "serif" },
-  { n: "SERAMİK", sub: "İZNİK", bg: "#1565c0", fg: "#ffffff" },
-  { n: "MARKET", bg: "#2e7d32", fg: "#ffffff" },
-];
-/** İstiklal: bookshops, a simit bakery, sweets and ice cream, records, cinemas and passages, clothes and shoes */
-const ISTIKLAL: Shop[] = [
-  { n: "KİTAPÇI", sub: "SAHAF · KİTABEVİ", bg: "#7d1d1d", fg: "#ffffff", font: "serif" },
-  { n: "SİMİT", sub: "FIRIN · KAFE", bg: "#c8742e", fg: "#ffffff" },
-  { n: "DONDURMA", sub: "MARAŞ", bg: "#1565c0", fg: "#ffffff" },
-  { n: "LOKUM", sub: "ŞEKERCİ 1777", bg: "#1b5e20", fg: "#e8c766", font: "serif" },
-  { n: "PLAK", sub: "MÜZİK MARKET", bg: "#111111", fg: "#f2c230" },
-  { n: "SİNEMA", sub: "PASAJ", bg: "#5a1a22", fg: "#f3e2b0", font: "serif" },
-  { n: "AYAKKABI", bg: "#222222", fg: "#ffffff" },
-  { n: "MODA", sub: "GİYİM", bg: "#d6203a", fg: "#ffffff" },
-  { n: "COFFEE", sub: "& CO.", bg: "#1e3932", fg: "#ffffff" },
-  { n: "DÖNER", sub: "& İSKENDER", bg: "#b3202a", fg: "#ffd34d" },
-  { n: "MİDYE", sub: "KOKOREÇ", bg: "#f2c230", fg: "#7a1f1f" },
-  { n: "KOZMETİK", bg: "#16a3a8", fg: "#ffffff" },
-  { n: "BALIK", sub: "EKMEK", bg: "#1f3a63", fg: "#ffffff" },
-  { n: "ELEKTRONİK", bg: "#0d47a1", fg: "#ffffff" },
-  { n: "GÖZLÜK", sub: "OPTİK", bg: "#111111", fg: "#ffffff" },
-  { n: "BANKA", bg: "#ff6200", fg: "#ffffff" },
-];
-/** Galip Dede and Yüksek Kaldırım: the music shops below the Galata Tower and Tünel */
-const GALIPDEDE: Shop[] = [
-  { n: "MÜZİK ALETLERİ", bg: "#3b2a20", fg: "#f3d9a4", font: "serif" },
-  { n: "GİTAR", sub: "AMFİ · EFEKT", bg: "#111111", fg: "#e2382b" },
-  { n: "BAĞLAMA", sub: "SAZ · UD", bg: "#5d3a24", fg: "#f6e7c8", font: "serif" },
-  { n: "DAVUL", sub: "PERKÜSYON", bg: "#1f3a63", fg: "#ffffff" },
-  { n: "PİYANO", sub: "KLAVYE", bg: "#222222", fg: "#ffffff" },
-  { n: "NEY", sub: "MEVLEVİ", bg: "#2e5a3a", fg: "#f3e2b0", font: "serif" },
-  { n: "HEDİYELİK", sub: "GALATA", bg: "#7a1f1f", fg: "#ffffff" },
-  { n: "KAFE", sub: "KULE MANZARALI", bg: "#3b2a20", fg: "#f6e7c8" },
-];
-/** Ulus: the old centre's shops along Anafartalar, Çankırı and the bazaar lanes (made-up names in their spirit) */
-const ULUS: Shop[] = [
-  { n: "KUYUMCU", sub: "ALTIN · GÜMÜŞ", bg: "#1b1b1b", fg: "#e0b13a", font: "serif" },
-  { n: "TEKSTİL", sub: "PERDE · NEVRESİM", bg: "#2f5d8a", fg: "#ffffff" },
-  { n: "ÇANTA", sub: "BAVUL · CÜZDAN", bg: "#7a1f1f", fg: "#ffffff" },
-  { n: "AYAKKABI", bg: "#222222", fg: "#ffffff" },
-  { n: "LOKANTA", sub: "EV YEMEKLERİ", bg: "#2e6b3c", fg: "#ffffff", font: "serif" },
-  { n: "PASTANE", sub: "BÖREK · POĞAÇA", bg: "#c8742e", fg: "#ffffff" },
-  { n: "GELİNLİK", sub: "ABİYE", bg: "#f2e6ea", fg: "#8a2a4a", font: "serif" },
-  { n: "SAAT", sub: "TAMİR", bg: "#13304f", fg: "#f3e2b0" },
-  { n: "KIRTASİYE", bg: "#f2c230", fg: "#1b1b1b" },
-  { n: "BAKIRCI", sub: "EL SANATLARI", bg: "#8a4a2a", fg: "#f6e7c8", font: "serif" },
-  { n: "ŞAPKA", sub: "KASKET · FES", bg: "#3b2a20", fg: "#f3d9a4" },
-  { n: "ECZANE", bg: "#d7263d", fg: "#ffffff" },
-];
-const SETS = { cafes: CAFES, divanyolu: OLDCITY, arasta: ARASTA, sultanahmet: SULTANAHMET, istiklal: ISTIKLAL, galipdede: GALIPDEDE, ulus: ULUS };
-const ALL = [...CAFES, ...OLDCITY, ...ARASTA, ...SULTANAHMET, ...ISTIKLAL, ...GALIPDEDE, ...ULUS], ACOLS = 4, AROWS = Math.ceil(ALL.length / ACOLS);
 const PARASOL = ["#f4f1e8", "#b3202a", "#2f5d8a", "#e8e2d0"].map((h) => new THREE.Color(h));
 const RUBBLE_C = C("#a39684"), DOME_S = new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2);
 const WHITE_IRON = C("#f2f1ec"), BAR = new THREE.CylinderGeometry(1, 1, 1, 4, 1);
@@ -118,12 +23,14 @@ const WOOD = C("#8a5a35"), WOOD_D = C("#6b432a"), BENCH = C("#2f5a3a"), IRON = C
 
 export class Parks {
   readonly group = new THREE.Group();
+  private shopWalls = new Set<string>();
   /** solid pieces (fence, kiosks, benches, statue, taxis) for Badem */
   readonly collision = new THREE.BufferGeometry();
 
   constructor(idx: CityIndex, private t: Terrain, profiles: RoadProfile[]) {
     const solid = new Builder({ col: false, wall: false, pat: false }) // (collision only: positions);
     for (const pk of idx.parks ?? []) this.build(pk, idx, profiles, solid);
+    this.shopWalls.clear();
     this.collision.setAttribute("position", solidGeometry(solid).getAttribute("position"));
   }
 
@@ -310,14 +217,15 @@ export class Parks {
       this.group.add(tm);
     }
 
-    // ---- rows of shops along the walks (café row, Divanyolu, Arasta Bazaar): a sign over each, then by kind an
-    // awning and lit terrace (cafés), the odd flag on a pole (Old City), or a maroon awning over goods on stands (bazaar)
-    const signQ = new Quads(), bulbs: number[] = [], lightLines: number[] = [];
-    let anyRow = false;
+    // ---- Mapped shop rows, café terraces and bazaar stands
+    const shops = new Storefronts(), bulbs: number[] = [], lightLines: number[] = [];
     for (const row of pk.rows ?? []) {
-      const fronts = row.fronts, set = row.set as keyof typeof SETS, shops = SETS[set] ?? CAFES;
+      const { fronts, set } = row;
       for (let i = 0; i < fronts.length; i += 7) {
-        anyRow = true;
+        // Two intersecting shopping walks can include the same wall.
+        const key = fronts.slice(i, i + 4).join();
+        if (this.shopWalls.has(key)) continue;
+        this.shopWalls.add(key);
         let ax = fronts[i] / 10, az = fronts[i + 1] / 10, bx = fronts[i + 2] / 10, bz = fronts[i + 3] / 10;
         const base = fronts[i + 4] / 10, wx = fronts[i + 5] / 10, wz = fronts[i + 6] / 10;
         const len = Math.hypot(bx - ax, bz - az);
@@ -332,14 +240,10 @@ export class Parks {
         for (let k = 0; k < n; k++) {
           if (uw < 2.4) continue;
           const seed = Math.floor(Math.abs(mx * 7 + mz * 13)) + k * 31;
-          const shop = shops[Math.floor(rand(seed, 1) * shops.length)], ci = ALL.indexOf(shop);
-          const cx = ax + dx * uw * (k + 0.5), cz = az + dz * uw * (k + 0.5), bw = Math.min(uw - 0.4, 5.5);
-          const y0 = top - 0.85, y1 = top;
-          col.box(cx + nx * 0.09, (y0 + y1) / 2, cz + nz * 0.09, dx, dz, bw / 2, 0.425, 0.08, C("#2b2b2b"));
-          const u0 = (ci % ACOLS) / ACOLS, u1 = u0 + 1 / ACOLS, v1 = 1 - Math.floor(ci / ACOLS) / AROWS, v0 = v1 - 1 / AROWS;
-          const fx = cx + nx * 0.175, fz = cz + nz * 0.175;
-          signQ.quad(new THREE.Vector3(fx - dx * bw / 2, y0, fz - dz * bw / 2), new THREE.Vector3(fx + dx * bw / 2, y0, fz + dz * bw / 2),
-            new THREE.Vector3(fx + dx * bw / 2, y1, fz + dz * bw / 2), new THREE.Vector3(fx - dx * bw / 2, y1, fz - dz * bw / 2), u0, v0, u1, v1);
+          const cx = ax + dx * uw * (k + 0.5), cz = az + dz * uw * (k + 0.5);
+          const floor = t.height(cx, cz) - 0.16;
+          const head = Math.min(top, floor + 4.04), y0 = head - 0.55;
+          const trim = shops.add(col, set, seed, cx, cz, dx, dz, uw, floor, head);
           const P = (e: number, o: number, y: number): [number, number, number] => [cx + dx * e + nx * o, y, cz + dz * e + nz * o];
           const awning = (colr: THREE.Color, aw: number, out: number, drop: number) => {
             const at = y0 - 0.1;
@@ -348,7 +252,7 @@ export class Parks {
           };
           if (set === "cafes") {
             // the awning, the café's colour, out over the terrace; tables with chairs, a parasol over some
-            awning(C(shop.bg), Math.min(uw - 0.5, 5), Math.min(room, 2.2), 0.6);
+            awning(trim, Math.min(uw - 0.5, 5), Math.min(room, 2.2), 0.6);
             for (const e of [-uw / 4, uw / 4]) {
               const o = Math.min(room - 0.5, 1.5), tx = cx + dx * e + nx * o, tz = cz + dz * e + nz * o, ty = t.height(tx, tz) + 0.05;
               col.add(CYL[1], place(tx, ty + 0.74, tz, 0.38, 0.04, 0.38), C("#e8e4da"));
@@ -375,12 +279,10 @@ export class Parks {
               col.box(sx + dx * gx * 0.6, sy + 0.95 + gy * 0.25, sz + dz * gx * 0.6, dx, dz, 0.22, 0.1, 0.2, gc);
             }
             // a hanging carpet beside the door
-            col.box(cx + dx * (uw / 2 - 0.5) + nx * 0.06, y0 - 1.2, cz + dz * (uw / 2 - 0.5) + nz * 0.06, dx, dz, 0.4, 0.9, 0.01, C(goods[Math.floor(rand(seed, 30) * goods.length)]));
+            col.box(cx + dx * (uw / 2 - 0.5) + nx * 0.21, y0 - 1.2, cz + dz * (uw / 2 - 0.5) + nz * 0.21, dx, dz, 0.4, 0.9, 0.01, C(goods[Math.floor(rand(seed, 30) * goods.length)]));
           } else {
             // the Old City: an occasional awning, and a Turkish flag on a pole out from the first floor
-            // (İstiklal's and Galipdede's shops have none: their fronts are glass and shutters under the signs)
-            const light = (() => { const c = C(shop.bg); return c.r + c.g + c.b > 2.2; })();
-            if (set !== "istiklal" && set !== "galipdede" && !light && rand(seed, 40) < 0.3) awning(C(shop.bg), Math.min(uw - 0.6, 4), 1.1, 0.5);
+            if (set !== "istiklal" && set !== "galipdede" && rand(seed, 40) < 0.3) awning(trim, Math.min(uw - 0.6, 4), 1.1, 0.5);
             if (rand(seed, 41) < 0.22) {
               // the pole out from the first floor, rising; the flag hangs from it by its hoist, its fly falling
               const px = cx + dx * (uw / 2 - 0.3), pz = cz + dz * (uw / 2 - 0.3), py = top + 2.4;
@@ -409,10 +311,9 @@ export class Parks {
           }
         }
       }
-      // the bazaar itself: a single-storey arcade of shops on both sides of its lane, each shop with its sign,
+      // the bazaar itself: a single-storey arcade of shops on both sides of its lane, each shop with its display,
       // its maroon awning and its goods out front; flags strung across the lane between them
       if (set === "arasta" && row.line && row.line.length >= 4) {
-        anyRow = true;
         const L: [number, number][] = [];
         for (let i = 0; i < row.line.length; i += 2) L.push([row.line[i] / 10, row.line[i + 1] / 10]);
         const HALF = 2.6, DEEP = 3.4, HIGH = 3.6, STONE = C("#cdbfa5"), STONE_D = C("#b9aa8e");
@@ -428,17 +329,11 @@ export class Parks {
               const e = uw * (k + 0.5), cx = ax + dx * e + nx * (HALF + DEEP / 2), cz = az + dz * e + nz * (HALF + DEEP / 2);
               const g = t.height(cx, cz);
               both((b) => b.box(cx, g + HIGH / 2 - 0.2, cz, dx, dz, uw / 2, HIGH / 2 + 0.2, DEEP / 2, STONE, STONE_D));
-              // the shop's front, facing the lane: its open door, its sign above, the awning, its goods on a stand
+              // the shop's front, facing the lane: its recessed door, the awning, its goods on a stand
               const fx = ax + dx * e + nx * HALF, fz = az + dz * e + nz * HALF, fy = t.height(fx, fz);
               const ox = -nx, oz = -nz; // (out into the lane)
-              col.box(fx + ox * 0.01, fy + 1.15, fz + oz * 0.01, dx, dz, uw / 2 - 0.35, 1.15, 0.01, C("#2a1c12"));
-              const seed = k2 * 17 + 3, shop = ARASTA[Math.floor(rand(seed, 1) * ARASTA.length)], ci = ALL.indexOf(shop);
-              const u0 = (ci % ACOLS) / ACOLS, u1 = u0 + 1 / ACOLS, v1 = 1 - Math.floor(ci / ACOLS) / AROWS, v0 = v1 - 1 / AROWS;
-              const sw = uw - 0.5, y0 = fy + 2.55, y1 = y0 + 0.6, sx = fx + ox * 0.02, sz = fz + oz * 0.02;
-              // (left to right as seen from the lane)
-              const rx = oz, rz = -ox;
-              signQ.quad(new THREE.Vector3(sx - rx * sw / 2, y0, sz - rz * sw / 2), new THREE.Vector3(sx + rx * sw / 2, y0, sz + rz * sw / 2),
-                new THREE.Vector3(sx + rx * sw / 2, y1, sz + rz * sw / 2), new THREE.Vector3(sx - rx * sw / 2, y1, sz - rz * sw / 2), u0, v0, u1, v1);
+              const seed = k2 * 17 + 3, y0 = fy + 2.55, rx = oz, rz = -ox;
+              shops.add(col, set, seed, fx, fz, rx, rz, uw, fy - 0.16, fy + 3.15);
               const P = (a: number, o: number, y: number): [number, number, number] => [fx + rx * a + ox * o, y, fz + rz * a + oz * o];
               const ac = C("#7a2430"), at = y0 - 0.08;
               col.quad(P(-uw / 2, 0.02, at), P(-uw / 2, 1.3, at - 0.55), P(uw / 2, 1.3, at - 0.55), P(uw / 2, 0.02, at), ac);
@@ -447,7 +342,7 @@ export class Parks {
               const gx0 = fx + ox * 0.6 + rx * (uw / 4), gz0 = fz + oz * 0.6 + rz * (uw / 4), gy = t.height(gx0, gz0);
               both((b) => b.box(gx0, gy + 0.4, gz0, rx, rz, 0.55, 0.4, 0.3, WOOD_D));
               for (let gi = -1; gi <= 1; gi++) col.box(gx0 + rx * gi * 0.35, gy + 0.9, gz0 + rz * gi * 0.35, rx, rz, 0.15, 0.1, 0.18, C(goods[Math.floor(rand(seed, 20 + gi) * goods.length)]));
-              col.box(fx + ox * 0.03 - rx * (uw / 2 - 0.5), fy + 1.2, fz + oz * 0.03 - rz * (uw / 2 - 0.5), rx, rz, 0.4, 0.85, 0.01, C(goods[Math.floor(rand(seed, 30) * goods.length)])); // a hanging carpet
+              col.box(fx + ox * 0.21 - rx * (uw / 2 - 0.5), fy + 1.2, fz + oz * 0.21 - rz * (uw / 2 - 0.5), rx, rz, 0.4, 0.85, 0.01, C(goods[Math.floor(rand(seed, 30) * goods.length)])); // a hanging carpet
             }
           }
           // flags across the lane every few metres
@@ -481,20 +376,14 @@ export class Parks {
         }
       }
     }
-    if (anyRow) {
-      const ccv = document.createElement("canvas");
-      ccv.width = 640 * ACOLS; ccv.height = 112 * AROWS;
-      const cc = ccv.getContext("2d")!;
-      ALL.forEach((c, i) => drawSign(cc, (i % ACOLS) * 640, Math.floor(i / ACOLS) * 112, 640, 112, c));
-      this.group.add(signQ.mesh(new THREE.MeshLambertMaterial({ map: tex(ccv) })));
-      if (lightLines.length) {
-        const lg = new THREE.BufferGeometry();
-        lg.setAttribute("position", new THREE.Float32BufferAttribute(lightLines, 3));
-        this.group.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: "#2a2a2a" })));
-        const bg = new THREE.BufferGeometry();
-        bg.setAttribute("position", new THREE.Float32BufferAttribute(bulbs, 3));
-        this.group.add(new THREE.Points(bg, new THREE.PointsMaterial({ color: "#ffe7a3", size: 0.12 })));
-      }
+    shops.attach(this.group);
+    if (lightLines.length) {
+      const lg = new THREE.BufferGeometry();
+      lg.setAttribute("position", new THREE.Float32BufferAttribute(lightLines, 3));
+      this.group.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: "#2a2a2a" })));
+      const bg = new THREE.BufferGeometry();
+      bg.setAttribute("position", new THREE.Float32BufferAttribute(bulbs, 3));
+      this.group.add(new THREE.Points(bg, new THREE.PointsMaterial({ color: "#ffe7a3", size: 0.12 })));
     }
 
     // ---- along the paths in the park: benches, barrel bins, two-lantern lamps

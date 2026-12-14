@@ -10,6 +10,7 @@ export interface TileWorkerInit {
   type: "init";
   tile: number;
   roads: CityIndex["roads"];
+  shops: Streets["shops"];
   bazaar: CityIndex["bazaar"];
   terrain: CityIndex["terrain"];
   heights: Float32Array;
@@ -31,7 +32,7 @@ self.onmessage = (e: MessageEvent<TileWorkerMsg>) => {
     const idx = { roads: m.roads, bazaar: m.bazaar } as CityIndex;
     setBazaar(idx);
     const t = terrainOf(m.terrain, m.heights);
-    streets = new Streets(idx, (x, z) => t.height(x, z));
+    streets = new Streets(idx, (x, z) => t.height(x, z), m.shops);
   } else if (m.type === "tile") files.set(m.key, m.buf);
   else {
     const buf = files.get(m.key);

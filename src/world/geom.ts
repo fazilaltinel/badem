@@ -115,7 +115,7 @@ export class Builder {
   }
 
   /** Axis-aligned-in-local-frame box: centre, x axis (unit, horizontal), half extents (along x, y, along z). */
-  box(cx: number, cy: number, cz: number, dx: number, dz: number, hx: number, hy: number, hz: number, color: THREE.Color, top?: THREE.Color) {
+  box(cx: number, cy: number, cz: number, dx: number, dz: number, hx: number, hy: number, hz: number, color: THREE.Color, top?: THREE.Color, frontPattern?: number[]) {
     const px = -dz, pz = dx;
     const P = (sx: number, sy: number, sz: number): V3 => [cx + dx * hx * sx + px * hz * sz, cy + hy * sy, cz + dz * hx * sx + pz * hz * sz];
     const ctr: V3 = [cx, cy, cz];
@@ -127,6 +127,10 @@ export class Builder {
       [P(-1, 1, 1), P(1, 1, 1), P(1, 1, -1), P(-1, 1, -1), top ?? color],
       [P(-1, -1, -1), P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1), color],
     ];
+    if (frontPattern) {
+      const [a, b] = faces.shift()!;
+      this.wallQuad(a[0], a[2], b[0], b[2], cy - hy, cy + hy, color, cy - hy, 2 * hy, frontPattern);
+    }
     for (const [a, b, c, d, col] of faces) { this.triOut(a, b, c, ctr, col); this.triOut(a, c, d, ctr, col); }
   }
 

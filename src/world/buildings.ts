@@ -500,20 +500,25 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
 
     // walls, with shop floors on street-facing walls
     const shopy = style === STYLE.commercial || rec.kind === KIND.shops || (style === STYLE.apartman && rand(seed, 11) < 0.6);
-    const streetEdges: { ax: number; az: number; bx: number; bz: number; len: number; c: number }[] = [];
-    const pat = (shopH: number) => [style === STYLE.part && p.wallTop - base < 6 ? 0 : p.pattern, style === STYLE.part ? Math.max(4.5, Math.min(9, (p.wallTop - base) / 2)) : p.floorH, shopH, seed % 997];
+    const streetEdges: { ax: number; az: number; bx: number; bz: number; len: number; shopH: number; pattern: number }[] = [];
+    const floorH = style === STYLE.part ? Math.max(4.5, Math.min(9, (p.wallTop - base) / 2)) : p.floorH;
     for (let ri = 0; ri < rings.length; ri++) {
       const r = rings[ri];
       for (let i = 0; i < r.length; i++) {
         const [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length];
         const len = Math.hypot(bx - ax, bz - az);
         const sc = ri === 0 && lv > 0 && style !== STYLE.part ? streets.facing(ax, az, bx, bz) : -1;
-        if (sc >= 0) streetEdges.push({ ax, az, bx, bz, len, c: sc });
+        const row = rec.kind === KIND.shops && ri === 0 ? streets.shops.get([ax, az, bx, bz].map(v => Math.round(v * 10)).join()) : undefined;
+        let pattern = style === STYLE.part && p.wallTop - base < 6 ? 0 : p.pattern;
+        if (style === STYLE.apartman && row === "historic") pattern = PATTERN.historic;
+        if (style === STYLE.apartman && row === "avenue") pattern = PATTERN.commercial;
         let shopH = shopy && (sc === ROAD.main || sc === ROAD.street || sc === ROAD.ped) && H > 7 ? 3.8 : style === STYLE.commercial && lv === 0 ? 3.8 : 0;
         // (a hero street's shops stand on its pavement: on a slope the shop floor reaches up to 3.8 m above
         // the higher end of the front, not above the building's lowest corner)
-        if (shopH && rec.kind === KIND.shops) shopH += Math.max(0, Math.max(streets.ground(ax, az), streets.ground(bx, bz)) - base);
-        b.wallQuad(ax, az, bx, bz, y0, p.wallTop + parapet, p.wall, base, p.wallTop - base, pat(shopH));
+        if (row) shopH = 3.8 + Math.max(0, Math.max(streets.ground(ax, az), streets.ground(bx, bz)) - base);
+        if (sc >= 0) streetEdges.push({ ax, az, bx, bz, len, shopH, pattern });
+        // A negative shop height reserves this floor for the separate display mesh.
+        b.wallQuad(ax, az, bx, bz, y0, p.wallTop + parapet, p.wall, base, p.wallTop - base, [pattern, floorH, row ? -shopH : shopH, seed % 997]);
         if (parapet && lv === 2) b.quad([bx, p.wallTop, bz], [ax, p.wallTop, az], [ax, p.wallTop + parapet, az], [bx, p.wallTop + parapet, bz], p.wall.clone().multiplyScalar(0.85));
       }
     }
@@ -551,13 +556,14 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
     let cumbas = 0;
     for (const e of streetEdges) {
       if (!wantsCumba || cumbas >= 2 || e.len < 4.5 || H < 6.5) continue;
+      const cy0 = base + Math.max(3.2, p.floorH, e.shopH + 0.45), cy1 = top - 0.5;
+      if (cy1 - cy0 < 1.8) continue;
       cumbas++;
       const w = Math.min(e.len * 0.55, 5.2) / 2, d = 0.85;
       const dx = (e.bx - e.ax) / e.len, dz = (e.bz - e.az) / e.len, nx = -dz, nz = dx;
       const mx = (e.ax + e.bx) / 2 + dx * (rand(seed, 13 + cumbas) - 0.5) * (e.len / 2 - w), mz = (e.az + e.bz) / 2 + dz * (rand(seed, 13 + cumbas) - 0.5) * (e.len / 2 - w);
-      const cy0 = base + Math.max(3.2, p.floorH), cy1 = top - 0.5;
       const col = p.wall.clone().multiplyScalar(0.96);
-      const cpat = [p.pattern === PATTERN.apartman ? PATTERN.apartman : PATTERN.wooden, p.floorH, 0, (seed + 5) % 997];
+      const cpat = [e.pattern, p.floorH, e.shopH, (seed + 5) % 997];
       const A: P2 = [mx - dx * w, mz - dz * w], B: P2 = [mx + dx * w, mz + dz * w];
       const A2: P2 = [A[0] + nx * d, A[1] + nz * d], B2: P2 = [B[0] + nx * d, B[1] + nz * d];
       b.wallQuad(A2[0], A2[1], B2[0], B2[1], cy0, cy1, col, base, H, cpat);
@@ -579,17 +585,18 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
         const w = Math.min(e.len * 0.6, 7) / 2, d = 1.0;
         const mx = (e.ax + e.bx) / 2 + (nx * d) / 2, mz = (e.az + e.bz) / 2 + (nz * d) / 2;
         const rail = rand(seed, 15) < 0.5 ? IRON : p.wall;
+        const panel = [PATTERN.balcony, 1, 0, rail === IRON ? 1 : 0];
         for (let f = 1; f < rec.floors; f++) {
-          const y = base + f * p.floorH + (shopy ? 0.7 : 0);
+          const y = base + (e.shopH || p.floorH) + (f - 1) * p.floorH;
           if (y > top - 2) break;
           b.box(mx, y, mz, dx, dz, w, 0.09, d / 2, p.wall.clone().multiplyScalar(0.92));
-          b.box(mx + (nx * d) / 2, y + 0.55, mz + (nz * d) / 2, dx, dz, w, 0.5, 0.04, rail);
+          b.box(mx + (nx * d) / 2, y + 0.55, mz + (nz * d) / 2, dx, dz, w, 0.5, 0.04, rail, IRON, panel);
         }
       }
     }
     // awnings over shop floors
     for (const e of streetEdges) {
-      if (!(shopy && (e.c === ROAD.main || e.c === ROAD.street || e.c === ROAD.ped) && H > 7) || e.len < 3 || rec.kind === KIND.shops) continue; // (a hero street's shops have their own signs)
+      if (!e.shopH || e.len < 3 || rec.kind === KIND.shops) continue;
       const dx = (e.bx - e.ax) / e.len, dz = (e.bz - e.az) / e.len, nx = -dz, nz = dx;
       const col = pick(AWNINGS, seed, 30 + Math.floor(e.ax));
       const y = base + 3.3, w = e.len * 0.42;

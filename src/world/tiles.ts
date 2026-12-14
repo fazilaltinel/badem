@@ -30,7 +30,7 @@ class Builders {
   /** builds waiting at each worker: few once the camera moves (they would wait there out of nearest-first order) */
   depth = 2;
 
-  constructor(n: number, idx: CityIndex, terrain: Terrain) {
+  constructor(n: number, idx: CityIndex, terrain: Terrain, shops: Streets["shops"]) {
     for (let i = 0; i < n; i++) {
       const w = new Worker(new URL("./tileWorker.ts", import.meta.url), { type: "module" });
       w.onmessage = (e: MessageEvent<TileWorkerResult>) => {
@@ -46,7 +46,7 @@ class Builders {
         done?.(g);
       };
       w.onerror = () => { this.failed = true; };
-      const init: TileWorkerMsg = { type: "init", tile: idx.tile, roads: idx.roads, bazaar: idx.bazaar, terrain: idx.terrain, heights: terrain.data };
+      const init: TileWorkerMsg = { type: "init", tile: idx.tile, roads: idx.roads, shops, bazaar: idx.bazaar, terrain: idx.terrain, heights: terrain.data };
       w.postMessage(init);
       this.workers.push(w);
       this.busy.push(0);
@@ -91,9 +91,9 @@ export class TileManager {
   private building = new Set<string>(); // tile:level at a worker
 
   /** `workers`: how many to build with (none: here, a little each frame) */
-  constructor(private idx: CityIndex, private streets: Streets, private material: THREE.Material, private tier: Tier, terrain?: Terrain, workers = 0) {
+  constructor(private idx: CityIndex, private streets: Streets, private material: THREE.Material, private tier: Tier, private terrain?: Terrain, workers = 0) {
     if (terrain && workers > 0 && typeof Worker !== "undefined") {
-      try { this.builders = new Builders(workers, idx, terrain); } catch { this.builders = null; }
+      try { this.builders = new Builders(workers, idx, terrain, streets.shops); } catch { this.builders = null; }
     }
     this.tiles = idx.tiles.map((key) => {
       const [i, j] = key.split("_").map(Number);
@@ -224,7 +224,10 @@ export class TileManager {
     // (before the city shows, its order is fixed: the glide's end outwards, so the workers may queue more)
     if (this.builders) this.builders.depth = this.revealed ? 2 : 24;
     const cp = camera.position;
-    for (const t of this.tiles) t.dist = Math.hypot(t.cx - cp.x, t.cz - cp.z, Math.max(0, cp.y - 40) * 0.8);
+    // Detail depends on height above the street, even in cities high above sea level.
+    const altitude = cp.y - (this.terrain?.height(cp.x, cp.z) ?? 0);
+    const dy = Math.max(0, altitude - 40) * 0.8;
+    for (const t of this.tiles) t.dist = Math.hypot(t.cx - cp.x, t.cz - cp.z, dy);
     const bn = this.buildNear;
     const key = (t: Tile) => (bn ? Math.hypot(t.cx - bn.x, t.cz - bn.z) : t.dist);
     const order = this.tiles.filter((t) => t.recs).sort((a, b) => key(a) - key(b));

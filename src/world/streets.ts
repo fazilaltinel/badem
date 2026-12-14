@@ -6,11 +6,24 @@ const CELL = 24;
 
 interface Seg { ax: number; az: number; bx: number; bz: number; hw: number; c: number }
 
+// The mapped shop rows and tile footprints share directed edges in decimetres.
+function shopWalls(idx: CityIndex) {
+  const walls = new Map<string, "avenue" | "historic" | "row">();
+  for (const h of idx.heroes ?? []) {
+    for (let i = 0; i < h.fronts.length; i += 6) walls.set(h.fronts.slice(i, i + 4).join(), "avenue");
+  }
+  for (const pk of idx.parks ?? []) for (const { fronts, set } of pk.rows ?? []) {
+    const style = set === "istiklal" || set === "galipdede" ? "historic" : "row";
+    for (let i = 0; i < fronts.length; i += 7) walls.set(fronts.slice(i, i + 4).join(), style);
+  }
+  return walls;
+}
+
 export class Streets {
   private grid = new Map<number, Seg[]>();
 
   /** the ground height (shop floors on a hero street rise with the pavement in front of them) */
-  constructor(idx: CityIndex, readonly ground: (x: number, z: number) => number = () => -Infinity) {
+  constructor(idx: CityIndex, readonly ground: (x: number, z: number) => number = () => -Infinity, readonly shops = shopWalls(idx)) {
     for (const r of idx.roads) {
       if (r.c === ROAD.rail || r.c === ROAD.tram) continue;
       for (let i = 2; i < r.p.length; i += 2) {

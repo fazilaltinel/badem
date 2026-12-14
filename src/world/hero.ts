@@ -1,4 +1,4 @@
-// Hero streets: one street drawn close to the real thing (Ankara's Tunalı Hilmi Caddesi): shop signs, awnings,
+// Hero streets: one street drawn close to the real thing (Ankara's Tunalı Hilmi Caddesi): shop windows, awnings,
 // flag and light strings across the street, planters, bins, crossing signs and direction plates.
 // Parked cars and street trees come from dressing.ts and the pipeline.
 import * as THREE from "three";
@@ -6,102 +6,11 @@ import type { CityIndex, Terrain } from "./data";
 import type { RoadProfile } from "./ground";
 import { Builder, rand, solidGeometry } from "./geom";
 import { CYL, OCT, place } from "./shapes";
+import { Quads, tex } from "./atlas";
+import { Storefronts } from "./storefront";
 
 type Hero = NonNullable<CityIndex["heroes"]>[number];
 const C = (h: string) => new THREE.Color(h);
-
-/** The shops: sign text, colours, and extras on the front (blade sign, awning). */
-export interface Shop { n: string; sub?: string; bg: string; fg: string; blade?: string; awning?: string; font?: string }
-const SHOPS: Shop[] = [
-  { n: "COFFEE", sub: "& CO.", bg: "#1e3932", fg: "#ffffff", blade: "cup" },
-  { n: "ECZANE", bg: "#ffffff", fg: "#d71920", blade: "E" },
-  { n: "BÜFE", sub: "TOST · AYRAN · ÇAY", bg: "#f2c230", fg: "#b3202a", awning: "#c8382c" },
-  { n: "DÖNER", sub: "& İSKENDER", bg: "#b3202a", fg: "#ffd34d" },
-  { n: "PASTANE", sub: "1968", bg: "#f3e6cf", fg: "#6b3b22", awning: "#7a3b2c" },
-  { n: "KİTAPEVİ", bg: "#1f3a63", fg: "#ffffff" },
-  { n: "OPTİK", bg: "#111111", fg: "#ffffff", blade: "glasses" },
-  { n: "KUAFÖR", bg: "#c2185b", fg: "#ffffff" },
-  { n: "GELİNLİK", sub: "HAUTE COUTURE", bg: "#ffffff", fg: "#9a7b3a", font: "serif" },
-  { n: "AYAKKABI", bg: "#222222", fg: "#ffffff" },
-  { n: "BEAUTY", sub: "KOZMETİK", bg: "#16a3a8", fg: "#ffffff" },
-  { n: "GSM", sub: "TELEFON · AKSESUAR", bg: "#1565c0", fg: "#ffffff" },
-  { n: "MARKET", sub: "7/24", bg: "#2e7d32", fg: "#ffffff" },
-  { n: "BANKA", bg: "#ff6200", fg: "#ffffff" },
-  { n: "DÖVİZ", sub: "ALTIN", bg: "#7a1c1c", fg: "#f3c95a" },
-  { n: "BURGER", bg: "#d32f2f", fg: "#ffffff" },
-  { n: "LOKANTA", sub: "EV YEMEKLERİ", bg: "#5d3a24", fg: "#f6e7c8", awning: "#2f6b45" },
-  { n: "BAKLAVA", sub: "ANTEP", bg: "#1b5e20", fg: "#e8c766" },
-  { n: "ÇİÇEKÇİ", bg: "#558b2f", fg: "#ffffff", awning: "#2f6b45" },
-  { n: "SAAT", sub: "& MÜCEVHER", bg: "#101820", fg: "#d4af37" },
-  { n: "SPOR", bg: "#000000", fg: "#ffffff" },
-  { n: "OTEL", sub: "TUNALI", bg: "#26425e", fg: "#ffffff", blade: "OTEL" },
-  { n: "KIRTASİYE", bg: "#ffd600", fg: "#1a3d8f" },
-  { n: "DONDURMA", bg: "#8fd3f0", fg: "#ffffff", awning: "#e1d9c4" },
-  { n: "PİZZA", bg: "#1b1b1b", fg: "#ff4d2e" },
-  { n: "TAVUK", sub: "PİLAV", bg: "#e8a317", fg: "#5a1a00" },
-  { n: "SİMİT", sub: "FIRINI", bg: "#c8742e", fg: "#ffffff" },
-  { n: "MISS", sub: "FASHION", bg: "#d6203a", fg: "#ffffff" },
-  { n: "ÇANTA", bg: "#4e342e", fg: "#ffe0b2" },
-  { n: "STREET", sub: "STYLE", bg: "#2b2b2b", fg: "#ffffff" },
-  { n: "BİJUTERİ", bg: "#f8bbd0", fg: "#880e4f" },
-  { n: "ELEKTRONİK", bg: "#0d47a1", fg: "#ffffff" },
-  { n: "ÇAY EVİ", sub: "NARGİLE YOK", bg: "#6d2b1a", fg: "#ffcc80", awning: "#a8362c" },
-  { n: "TEKSTİL", bg: "#455a64", fg: "#ffffff" },
-  { n: "MANTI", sub: "KAYSERİ", bg: "#efe2c4", fg: "#8b2e16" },
-  { n: "KAFE", sub: "KAHVALTI", bg: "#e9dfd0", fg: "#3e2723", awning: "#2f5d8a" },
-];
-/** What an upper floor advertises (offices above the shops): white boards with dark letters, or the reverse */
-const UPPER: Shop[] = [
-  { n: "DİL OKULU", bg: "#ffffff", fg: "#1f3a63" },
-  { n: "DİŞ KLİNİĞİ", bg: "#ffffff", fg: "#00838f" },
-  { n: "DERSHANE", bg: "#c62828", fg: "#ffffff" },
-  { n: "GELİNLİK", sub: "THE BRIDE IS ALWAYS RIGHT", bg: "#f5f1ea", fg: "#9a7b3a", font: "serif" },
-  { n: "HUKUK BÜROSU", bg: "#1b1b1b", fg: "#ffffff" },
-  { n: "EMLAK", sub: "SATILIK · KİRALIK", bg: "#2e7d32", fg: "#ffffff" },
-];
-
-// ------------------------------------------------------------------------------------------ the atlases
-const SIGN_W = 640, SIGN_H = 112, SIGN_COLS = 3;
-
-export function drawSign(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, s: Shop) {
-  ctx.fillStyle = s.bg; ctx.fillRect(x, y, w, h);
-  // a thin frame, a shade darker
-  ctx.strokeStyle = "rgba(0,0,0,0.18)"; ctx.lineWidth = 6; ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
-  ctx.fillStyle = s.fg;
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  const family = s.font === "serif" ? "Georgia, 'Times New Roman', serif" : "'Arial Narrow', 'Helvetica Neue', Arial, sans-serif";
-  const fit = (text: string, size: number, maxW: number, weight = "800") => {
-    let px = size;
-    do { ctx.font = `${weight} ${px}px ${family}`; px -= 2; } while (ctx.measureText(text).width > maxW && px > 10);
-  };
-  if (s.sub) {
-    fit(s.n, h * 0.56, w * 0.86); ctx.fillText(s.n, x + w / 2, y + h * 0.4);
-    fit(s.sub, h * 0.2, w * 0.8, "600"); ctx.fillText(s.sub, x + w / 2, y + h * 0.8);
-  } else { fit(s.n, h * 0.66, w * 0.86); ctx.fillText(s.n, x + w / 2, y + h * 0.53); }
-}
-
-function drawBlade(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, kind: string) {
-  const cx = x + w / 2, cy = y + w / 2;
-  if (kind === "E") { // the pharmacy's red E on white
-    ctx.fillStyle = "#ffffff"; ctx.fillRect(x, y, w, w);
-    ctx.fillStyle = "#d71920"; ctx.font = `900 ${w * 0.78}px Arial, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("E", cx, cy + w * 0.04);
-  } else if (kind === "cup") {
-    ctx.fillStyle = "#1e3932"; ctx.beginPath(); ctx.arc(cx, cy, w * 0.48, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = w * 0.05;
-    ctx.beginPath(); ctx.moveTo(cx - w * 0.2, cy - w * 0.12); ctx.lineTo(cx - w * 0.15, cy + w * 0.2); ctx.lineTo(cx + w * 0.15, cy + w * 0.2); ctx.lineTo(cx + w * 0.2, cy - w * 0.12); ctx.closePath(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(cx + w * 0.24, cy, w * 0.08, -Math.PI / 2, Math.PI / 2); ctx.stroke();
-  } else if (kind === "glasses") {
-    ctx.fillStyle = "#111111"; ctx.fillRect(x, y, w, w);
-    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = w * 0.05;
-    for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(cx + s * w * 0.2, cy, w * 0.14, 0, Math.PI * 2); ctx.stroke(); }
-    ctx.beginPath(); ctx.moveTo(cx - w * 0.06, cy); ctx.lineTo(cx + w * 0.06, cy); ctx.stroke();
-  } else { // a word, stacked
-    ctx.fillStyle = "#26425e"; ctx.fillRect(x, y, w, w);
-    ctx.fillStyle = "#ffffff"; ctx.font = `800 ${w * 0.3}px Arial, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText(kind, cx, cy);
-  }
-}
 
 /** The Turkish flag (proportions from the flag law: crescent and star off the hoist), and a plain white one. */
 export function drawFlag(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, turkish: boolean) {
@@ -222,40 +131,6 @@ function drawWall(ctx: CanvasRenderingContext2D, w: number, h: number) {
   tag(ctx, 0, 0, w, h, 3); tag(ctx, 0, 0, w, h, 11);
 }
 
-/** Quads on one texture: positions and uvs, built into one mesh. */
-export class Quads {
-  pos: number[] = []; uv: number[] = [];
-  quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, u0: number, v0: number, u1: number, v1: number) {
-    this.pos.push(...a.toArray(), ...b.toArray(), ...c.toArray(), ...a.toArray(), ...c.toArray(), ...d.toArray());
-    this.uv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
-  }
-  /** A quad with its own texture coordinates at each corner (a flag hanging from its hoist, say). */
-  quadUV(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, ta: [number, number], tb: [number, number], tc: [number, number], td: [number, number]) {
-    this.pos.push(...a.toArray(), ...b.toArray(), ...c.toArray(), ...a.toArray(), ...c.toArray(), ...d.toArray());
-    this.uv.push(...ta, ...tb, ...tc, ...ta, ...tc, ...td);
-  }
-  mesh(mat: THREE.Material): THREE.Mesh {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
-    g.computeVertexNormals();
-    return new THREE.Mesh(g, mat);
-  }
-}
-
-const TOUCH = matchMedia("(pointer: coarse)").matches;
-/** A texture from a canvas; on a phone, a big one at half the resolution (a quarter of the memory). */
-export const tex = (cv: HTMLCanvasElement) => {
-  if (TOUCH && cv.width * cv.height > 512 * 512) {
-    const half = document.createElement("canvas");
-    half.width = Math.ceil(cv.width / 2); half.height = Math.ceil(cv.height / 2);
-    half.getContext("2d")!.drawImage(cv, 0, 0, half.width, half.height);
-    cv.width = cv.height = 0;
-    cv = half;
-  }
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
-};
-
 // ------------------------------------------------------------------------------------------ the street
 export class HeroStreets {
   readonly group = new THREE.Group();
@@ -339,12 +214,10 @@ export class HeroStreets {
     });
     this.streets.push({ foot, wallAt, hw });
     const col = new Builder();
-    const signQ = new Quads(), bladeQ = new Quads(), flagQ = new Quads(), plateQ = new Quads(), wallQ = new Quads();
+    const shops = new Storefronts();
+    const flagQ = new Quads(), plateQ = new Quads(), wallQ = new Quads();
 
-    // ---- shops: a sign board over each shop front, some with an awning or a blade sign
-    const signCells: Shop[] = [...SHOPS, ...UPPER];
-    const sRows = Math.ceil(signCells.length / SIGN_COLS);
-    const blades = ["E", "cup", "glasses", "OTEL"], B = 128;
+    // Shop windows step down the hill with the pavement.
     for (const f of fronts) {
       const len = Math.hypot(f.bx - f.ax, f.bz - f.az);
       // wall's outward normal, toward the street line
@@ -360,51 +233,21 @@ export class HeroStreets {
       const seed = Math.floor(Math.abs(mx * 13.7 + mz * 7.1)) + 1;
       for (let k = 0; k < n; k++) {
         if (uw < 2.6) continue;
-        const shop = SHOPS[Math.floor(rand(seed, k) * SHOPS.length)];
-        const ci = signCells.indexOf(shop);
         const cx = ax + dx * uw * (k + 0.5), cz = az + dz * uw * (k + 0.5);
-        const bw = Math.min(uw - 0.5, 7.5), y0 = shopTop - 0.85, y1 = y0 + 0.85;
-        // the board: a box standing out from the wall, its face the sign
-        col.box(cx + nx * 0.09, (y0 + y1) / 2, cz + nz * 0.09, dx, dz, bw / 2, (y1 - y0) / 2, 0.08, C("#2b2b2b"));
-        const u0 = (ci % SIGN_COLS) / SIGN_COLS, u1 = u0 + 1 / SIGN_COLS, v1 = 1 - Math.floor(ci / SIGN_COLS) / sRows, v0 = v1 - 1 / sRows;
-        const fx = cx + nx * 0.175, fz = cz + nz * 0.175;
-        signQ.quad(new THREE.Vector3(fx - dx * bw / 2, y0, fz - dz * bw / 2), new THREE.Vector3(fx + dx * bw / 2, y0, fz + dz * bw / 2),
-          new THREE.Vector3(fx + dx * bw / 2, y1, fz + dz * bw / 2), new THREE.Vector3(fx - dx * bw / 2, y1, fz - dz * bw / 2), u0, v0, u1, v1);
-        // an awning below it, the shop's colour
-        if (shop.awning || rand(seed, 40 + k) < 0.18) {
-          const ac = C(shop.awning ?? shop.bg), ac2 = ac.clone().multiplyScalar(0.8), aw = Math.min(uw - 0.6, 6);
-          const top = y0 - 0.05, A = [cx - dx * aw / 2, cz - dz * aw / 2], Bp = [cx + dx * aw / 2, cz + dz * aw / 2];
+        const base = t.height(cx, cz) - 0.16;
+        const topY = Math.min(shopTop, base + 4.04);
+        const trim = shops.add(col, h.id, seed + k * 31, cx, cz, dx, dz, uw, base, topY);
+        if (rand(seed, 40 + k) < 0.32) {
+          const ac = trim, ac2 = ac.clone().multiplyScalar(0.8), aw = Math.min(uw - 0.4, 6);
+          const top = topY - 0.57, A = [cx - dx * aw / 2, cz - dz * aw / 2], Bp = [cx + dx * aw / 2, cz + dz * aw / 2];
           const out = 1.25, drop = 0.55;
           col.quad([A[0] + nx * 0.05, top, A[1] + nz * 0.05], [A[0] + nx * out, top - drop, A[1] + nz * out], [Bp[0] + nx * out, top - drop, Bp[1] + nz * out], [Bp[0] + nx * 0.05, top, Bp[1] + nz * 0.05], ac);
           col.quad([Bp[0] + nx * 0.05, top, Bp[1] + nz * 0.05], [Bp[0] + nx * out, top - drop, Bp[1] + nz * out], [A[0] + nx * out, top - drop, A[1] + nz * out], [A[0] + nx * 0.05, top, A[1] + nz * 0.05], ac2);
           col.quad([A[0] + nx * out, top - drop, A[1] + nz * out], [A[0] + nx * out, top - drop - 0.22, A[1] + nz * out], [Bp[0] + nx * out, top - drop - 0.22, Bp[1] + nz * out], [Bp[0] + nx * out, top - drop, Bp[1] + nz * out], ac2); // the valance
         }
-        // a blade sign out over the pavement, at the shop's end
-        if (shop.blade) {
-          const bi = blades.indexOf(shop.blade), bx = cx + dx * (uw / 2 - 0.35), bz = cz + dz * (uw / 2 - 0.35);
-          const yb0 = y1 + 0.25, yb1 = yb0 + 0.7;
-          col.box(bx + nx * 0.2, yb1 + 0.05, bz + nz * 0.2, nx, nz, 0.25, 0.03, 0.03, C("#333333"));
-          const o0 = 0.12, o1 = 0.82, eps = 0.025;
-          const bu0 = bi / blades.length, bu1 = bu0 + 1 / blades.length;
-          for (const sd of [1, -1]) {
-            const ex = -dx * eps * sd, ez = -dz * eps * sd; // (each face a hair out from the board, facing out)
-            const P = (o: number, y: number) => new THREE.Vector3(bx + nx * o + ex, y, bz + nz * o + ez);
-            if (sd > 0) bladeQ.quad(P(o0, yb0), P(o1, yb0), P(o1, yb1), P(o0, yb1), bu0, 0, bu1, 1);
-            else bladeQ.quad(P(o1, yb0), P(o0, yb0), P(o0, yb1), P(o1, yb1), bu0, 0, bu1, 1);
-          }
-          col.box(bx + nx * 0.47, (yb0 + yb1) / 2, bz + nz * 0.47, nx, nz, 0.35, 0.35, 0.02, C("#d9d9d9"));
-        }
-      }
-      // occasional big sign across the first floor (offices above the shops)
-      if (len > 7 && rand(seed, 77) < 0.22) {
-        const up = UPPER[Math.floor(rand(seed, 78) * UPPER.length)], ci = signCells.indexOf(up);
-        const bw = Math.min(len * 0.7, 9), y0 = Math.max(f.base, t.height(f.ax, f.az), t.height(f.bx, f.bz)) + 4.7, y1 = y0 + 1.25;
-        const cx = (f.ax + f.bx) / 2 + nx * 0.06, cz = (f.az + f.bz) / 2 + nz * 0.06;
-        const u0 = (ci % SIGN_COLS) / SIGN_COLS, u1 = u0 + 1 / SIGN_COLS, v1 = 1 - Math.floor(ci / SIGN_COLS) / sRows, v0 = v1 - 1 / sRows;
-        signQ.quad(new THREE.Vector3(cx - dx * bw / 2, y0, cz - dz * bw / 2), new THREE.Vector3(cx + dx * bw / 2, y0, cz + dz * bw / 2),
-          new THREE.Vector3(cx + dx * bw / 2, y1, cz + dz * bw / 2), new THREE.Vector3(cx - dx * bw / 2, y1, cz - dz * bw / 2), u0, v0, u1, v1);
       }
     }
+    shops.attach(this.group);
 
     // ---- strings across the street: flags zig-zagging from roof line to roof line, light garlands between
     const ropes: number[] = [], lightPts: number[] = [];
@@ -558,14 +401,6 @@ export class HeroStreets {
     }
 
     // ---- the textures
-    const signCv = document.createElement("canvas");
-    signCv.width = SIGN_W * SIGN_COLS; signCv.height = SIGN_H * sRows;
-    const sctx = signCv.getContext("2d")!;
-    signCells.forEach((s, i) => drawSign(sctx, (i % SIGN_COLS) * SIGN_W, Math.floor(i / SIGN_COLS) * SIGN_H, SIGN_W, SIGN_H, s));
-    const bladeCv = document.createElement("canvas");
-    bladeCv.width = B * blades.length; bladeCv.height = B;
-    const bctx = bladeCv.getContext("2d")!;
-    blades.forEach((k, i) => drawBlade(bctx, i * B, 0, B, k));
     const flagCv = document.createElement("canvas");
     flagCv.width = 384; flagCv.height = 128;
     const fctx = flagCv.getContext("2d")!;
@@ -591,8 +426,6 @@ export class HeroStreets {
 
     const lam = (map: THREE.Texture, extra: THREE.MeshLambertMaterialParameters = {}) => new THREE.MeshLambertMaterial({ map, ...extra });
     const meshes = [
-      signQ.mesh(lam(tex(signCv))),
-      bladeQ.mesh(lam(tex(bladeCv))),
       flagQ.mesh(lam(tex(flagCv), { side: THREE.DoubleSide })),
       plateQ.mesh(lam(tex(plateCv), { side: THREE.DoubleSide })),
       crossQ.mesh(lam(tex(crossCv), { side: THREE.DoubleSide })),
