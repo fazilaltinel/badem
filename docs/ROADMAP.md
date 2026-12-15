@@ -84,6 +84,10 @@ Keep map rebuilds and their generated data in the same checkpoint.
 
 ### 6A underpass coverage
 
+Use the [Phase 6A development guide](UNDERPASSES.md) for the Kuğulu example, route
+checks, rebuild steps and mobile budgets. The [portal inventory](UNDERPASS-INVENTORY.md)
+links the remaining fallback locations in both cities to their source map ways.
+
 Use `/ankara?debug&underpass=1` or `/istanbul?debug&underpass=5` on the dev server.
 Change the number to check another entrance. Tap the open ramp to drop Badem
 below street level. A pair of numbers identifies two directions or distinct routes.
