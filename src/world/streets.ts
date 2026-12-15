@@ -1,4 +1,5 @@
 // Spatial hash of street segments: which building walls face a street, and what kind of street.
+import { neighbourhoods } from "./architecture";
 import type { CityIndex } from "./data";
 
 export const ROAD = { main: 0, street: 1, service: 2, ped: 3, steps: 4, tram: 5, rail: 6 } as const;
@@ -23,7 +24,7 @@ export class Streets {
   private grid = new Map<number, Seg[]>();
 
   private terrain: CityIndex["terrain"];
-  constructor(idx: CityIndex, readonly ground: (x: number, z: number) => number = () => -Infinity, readonly shops = shopWalls(idx)) {
+  constructor(idx: CityIndex, readonly ground: (x: number, z: number) => number = () => -Infinity, readonly shops = shopWalls(idx), readonly areas = neighbourhoods(idx)) {
     this.terrain = idx.terrain;
     for (const r of idx.roads) {
       if (r.c === ROAD.rail || r.c === ROAD.tram) continue;

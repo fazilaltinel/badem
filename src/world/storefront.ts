@@ -37,7 +37,17 @@ function display(c: CanvasRenderingContext2D, id: number) {
   gradient("#211e25", id % 2 ? "#946450" : "#796348", 0, H);
   shape("#31292a", 0, 56, 84, 129, 84, 280, 0, 346);
   shape("#443332", W, 56, 438, 129, 438, 280, W, 346);
+  // Ceiling returns, recessed lighting and a second room beyond the door.
+  shape("#211e25", 0, 56, W, 56, 438, 129, 84, 129);
+  for (const x of [102, 233, 364]) {
+    paint("#604a39", x, 113, 46, 4);
+    paint("#efce99", x + 4, 114, 38, 2);
+  }
   paint("#382c2a", 86, 157, 69, 123);
+  paint("#201d20", 90, 162, 58, 115);
+  paint("#594232", 94, 168, 43, 99);
+  paint("#332726", 117, 181, 20, 86);
+  paint("#ded3aa", 94, 168, 43, 4);
   shape("#726355", 84, 280, 438, 280, W, 346, 0, 346);
 
   if (id === 1 || id === 3) {
@@ -140,6 +150,12 @@ function display(c: CanvasRenderingContext2D, id: number) {
       paint("#ffedb8", x-16, y, 32, 3);
     }
   }
+  // Broken reflections of the upper storeys, fading towards the street.
+  for (let x = -30; x < W; x += 52) {
+    const y = 99 + Math.floor(rand(x, id) * 9);
+    shape("#c0d2d61b", x, y, x+39, y, x+32, y+56, x-7, y+56);
+    paint("#1b263020", x+13, y, 3, 56);
+  }
   gradient("#779abc92", "#8aadb300", 57, 208);
   shape("#dfefef23", 91, 54, 161, 54, 53, 327, -17, 327);
   shape("#dfefef18", 352, 54, 491, 54, 394, 308, 255, 308);
@@ -153,6 +169,12 @@ function display(c: CanvasRenderingContext2D, id: number) {
     paint("#fce3bc49", x+6, y+h-6, w-12, 2);
   };
   panel(0, 0, W, 56);
+  // Layered timber rails above the glass, with small brass corner fittings.
+  paint("#17141663", 0, 1, W, 5);
+  for (const x of [20, W-20]) {
+    disc(brass, x, 27, 4);
+    disc("#6e502e", x, 27, 2);
+  }
   paint(brass, 8, 48, W-16, 2);
   for (let x = 22; x < W; x += id % 2 ? 80 : 40) paint(frame, x, 56, 4, 33);
   if (id % 3 === 1) {

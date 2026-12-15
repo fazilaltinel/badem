@@ -1,7 +1,8 @@
 // A non-indexed geometry accumulator for flat-shaded low poly, with facade attributes:
 //   aWall = (u along the wall, v above the building base, wall length, wall height)  metres
-//   aPat  = (facade pattern, floor height, shop-floor height, seed)                  pattern 0 = plain
+//   aPat  = (pattern + 16 * window columns, floor height, shop height, seed + 1000 for an entrance)
 import * as THREE from "three";
+import { windowColumns } from "../engine/facade";
 
 export type V3 = THREE.Vector3Tuple;
 const NO_WALL = [0, 0, 0, 0];
@@ -107,6 +108,8 @@ export class Builder {
    *  u0: wall coordinate at a; vBase: the building base height; pat: [pattern, floorH, shopH, seed]. */
   wallQuad(ax: number, az: number, bx: number, bz: number, y0: number, y1: number, color: THREE.Color, vBase: number, wallH: number, pat: number[], u0 = 0) {
     const len = Math.hypot(bx - ax, bz - az);
+    const columns = windowColumns(pat[0], pat[3], len);
+    if (columns) pat = [pat[0] + 16 * columns, pat[1], pat[2], pat[3]];
     const w = (u: number, y: number) => [u, y - vBase, len, wallH];
     const A: V3 = [ax, y0, az], B: V3 = [bx, y0, bz], C: V3 = [bx, y1, bz], D: V3 = [ax, y1, az];
     this.push(A, color, w(u0, y0), pat); this.push(B, color, w(u0 + len, y0), pat); this.push(C, color, w(u0 + len, y1), pat);

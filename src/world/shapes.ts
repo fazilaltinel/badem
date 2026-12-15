@@ -54,9 +54,11 @@ export function hipRoof(b: Builder, o: OBB, y: number, rise: number, color: THRE
   b.triOut(c4, c1, r1, inside, color);
   if (!eave) return;
   const d = 0.22;
+  // A single soffit closes all four overhangs when looking up from the street.
+  const below = (p: V3): V3 => [p[0], p[1] - d, p[2]];
+  b.quad(below(c1), below(c2), below(c3), below(c4), eave);
   for (const [a, c] of [[c1, c2], [c2, c3], [c3, c4], [c4, c1]] as [V3, V3][]) {
-    b.quad([a[0], a[1] - d, a[2]], [c[0], c[1] - d, c[2]], c, a, eave);
-    b.quad(a, c, [c[0], c[1] - d, c[2]], [a[0], a[1] - d, a[2]], eave);
+    b.quad(a, c, below(c), below(a), eave);
   }
 }
 

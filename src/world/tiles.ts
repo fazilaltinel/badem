@@ -31,7 +31,7 @@ class Builders {
   /** builds waiting at each worker: few once the camera moves (they would wait there out of nearest-first order) */
   depth = 2;
 
-  constructor(n: number, idx: CityIndex, terrain: Terrain, shops: Streets["shops"]) {
+  constructor(n: number, idx: CityIndex, terrain: Terrain, { shops, areas }: Streets) {
     for (let i = 0; i < n; i++) {
       const w = new Worker(new URL("./tileWorker.ts", import.meta.url), { type: "module" });
       w.onmessage = (e: MessageEvent<TileWorkerResult>) => {
@@ -47,7 +47,7 @@ class Builders {
         done?.(g);
       };
       w.onerror = () => { this.failed = true; };
-      const init: TileWorkerMsg = { type: "init", tile: idx.tile, roads: idx.roads, shops, bazaar: idx.bazaar, terrain: idx.terrain, heights: terrain.data };
+      const init: TileWorkerMsg = { type: "init", tile: idx.tile, roads: idx.roads, shops, areas, bazaar: idx.bazaar, terrain: idx.terrain, heights: terrain.data };
       w.postMessage(init);
       this.workers.push(w);
       this.busy.push(0);
@@ -94,7 +94,7 @@ export class TileManager {
   /** `workers`: how many to build with (none: here, a little each frame) */
   constructor(private idx: CityIndex, private streets: Streets, private material: THREE.Material, private tier: Tier, private terrain?: Terrain, workers = 0) {
     if (terrain && workers > 0 && typeof Worker !== "undefined") {
-      try { this.builders = new Builders(workers, idx, terrain, streets.shops); } catch { this.builders = null; }
+      try { this.builders = new Builders(workers, idx, terrain, streets); } catch { this.builders = null; }
     }
     this.tiles = idx.tiles.map((key) => {
       const [i, j] = key.split("_").map(Number);

@@ -6,10 +6,38 @@ between districts. Keep the interface quiet and follow [İznik](DESIGN.md).
 
 ## Current work
 
-Phase 2 is implemented for İstanbul and Ankara on `codex/phase-2-traffic`, based on Phase 1
-at `ab99871` on `codex/phase-1-streets`. Phase 3 is next and needs approval.
+Phase 3 is implemented for İstanbul and Ankara on `codex/phase-3-architecture`, based on
+Phase 2 at `4129016` on `codex/phase-2-traffic` and Phase 1 at `ab99871` on
+`codex/phase-1-streets`. Phase 4 is next and needs approval.
 Preserve the work across branches. Ask before each further phase, create a fresh branch and
 commit the tested changes there. Never merge or push to `main`. It publishes to badem.city.
+
+### Phase 3 checkpoint
+
+Both cities share the new window, entrance, balcony, shopfront and roof details.
+[Architecture references](ARCHITECTURE.md) cover seven areas with local variations.
+The appearance of ordinary buildings is inferred from neighbourhood references and map
+features. Keep checking individual streets against real views before making corrections.
+
+- Run `ARCHITECTURE_REPORT=1 node --import tsx/esm --test tests/*.test.ts` and
+  `npm run build`. All 23 tests passed and all built files were below 25 MB. Vite still
+  warns about the Rapier chunk size and mixed static and dynamic GLTFLoader imports.
+- Compared all 44,998 building records in 806 tiles at each level with `4129016`.
+  Each tile still produces one building mesh. The figures below sum the whole city at
+  a single detail level. The game streams a mix of levels as the camera moves.
+
+| City | Far triangles, before → after | Lite | Full |
+|---|---:|---:|---:|
+| Ankara | 362,485 → 362,233 | 695,247 → 578,463 | 2,734,021 → 2,683,703 |
+| İstanbul | 504,307 → 503,461 | 1,262,288 → 1,165,841 | 3,928,070 → 3,315,993 |
+
+- Checked Kızılay and the Kuğulu approach in Ankara, plus Galata and İstiklal in İstanbul.
+  Desktop and 390 × 844 views exposed a projecting bay cutting into an arched window on
+  İstiklal. Rechecked the same spot after aligning the geometry with the window columns.
+- The desktop browser slowed during loading and camera flights. Sustained frame times,
+  shader cost, touch play and memory on a physical mid-range phone remain unverified.
+  Some open spaces around Kızılay still look bare. Use mapped landscaping and furniture
+  references in Phases 4 and 5.
 
 ### Phase 2 checkpoint
 
