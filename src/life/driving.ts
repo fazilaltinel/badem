@@ -2,6 +2,7 @@
 // of travel, with the fitted width, cross slope and parking strip already applied.
 import * as THREE from "three";
 import { laneCount, type RoadProfile } from "../world/ground";
+import { Lanes } from "../world/lanes";
 import { driveableRuns, sectionNormals } from "../world/sections";
 import { ROAD } from "../world/streets";
 import { Path } from "./path";
@@ -30,7 +31,7 @@ export class Network {
   readonly streets: Street[] = [];
   private nodes = new Map<string, Street[]>();
 
-  constructor(profiles: RoadProfile[], private terrain?: (x: number, z: number) => number) {
+  constructor(profiles: RoadProfile[], private terrain?: (x: number, z: number) => number, private lanes = new Lanes(profiles)) {
     const key = (x: number, z: number) => `${Math.round(x / 2)},${Math.round(z / 2)}`;
     for (const road of profiles) {
       if (road.c > ROAD.street || road.total < 8) continue;
@@ -106,21 +107,29 @@ export class Network {
     route.planned = true;
     const { street, exit, path } = route;
     const options = (this.nodes.get(exit) ?? []).filter(s => s.road !== street.road && (!bus || s.bus));
-    const trim = bus ? 9 : 5;
-    const at = path.length - Math.min(trim, path.length * 0.4);
     const u = new THREE.Vector3(), v = new THREE.Vector3();
-    const a = path.sample(at, new THREE.Vector3(), u);
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
     while (options.length) {
       const s = options.splice(Math.floor(random() * options.length), 1)[0];
       const next = this.route(s, s.a === exit, choice, bus);
-      const resume = Math.min(trim, next.path.length * 0.4);
-      const b = next.path.sample(resume, new THREE.Vector3(), v);
-      const dot = u.dot(v);
-      if (dot < -0.65 || (bus && dot < -0.1) || Math.abs(a.y - b.y) > 3 || a.distanceTo(b) < 1) continue;
-      const arm = a.distanceTo(b) * (dot < 0.7 ? 0.42 : 1 / 3);
-      const curve = new THREE.CubicBezierCurve3(a, a.clone().addScaledVector(u, arm), b.clone().addScaledVector(v, -arm), b);
-      route.turn = { at, path: new Path(curve.getPoints(10)), next, resume, limit: dot > 0.9 ? 12 : dot > 0.5 ? 6 : 3.6 };
-      return;
+      // A wide arc can clip the inside kerb of a narrow junction. Try a later
+      // turn before ruling it out. The lane grid is shared with pedestrians.
+      for (const trim of bus ? [9, 6] : [5, 3, 2]) {
+        const at = path.length - Math.min(trim, path.length * 0.4);
+        const resume = Math.min(trim, next.path.length * 0.4);
+        path.sample(at, a, u);
+        next.path.sample(resume, b, v);
+        const dot = u.dot(v);
+        if (dot < -0.65 || (bus && dot < -0.1) || Math.abs(a.y - b.y) > 3 || a.distanceTo(b) < 1) continue;
+        const arm = a.distanceTo(b) * (dot < 0.7 ? 0.42 : 1 / 3);
+        const curve = new THREE.CubicBezierCurve3(a, a.clone().addScaledVector(u, arm), b.clone().addScaledVector(v, -arm), b);
+        const points = curve.getPoints(10);
+        const bridge = street.road.bridge;
+        if (points.some(p => !this.lanes.contains(p.x, p.z, bridge, -0.25) &&
+          (bridge === s.road.bridge || !this.lanes.contains(p.x, p.z, s.road.bridge, -0.25)))) continue;
+        route.turn = { at, path: new Path(points), next, resume, limit: dot > 0.9 ? 12 : dot > 0.5 ? 6 : 3.6 };
+        return;
+      }
     }
   }
 }

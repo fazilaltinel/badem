@@ -10,14 +10,15 @@ import { Network, routePose } from "../src/life/driving";
 import { Body, RoadSpace } from "../src/life/roadSpace";
 import { Cars, Trams } from "../src/life/traffic";
 import { WalkSpace } from "../src/life/walks";
-import { parseTile, terrainOf, type CityIndex, type Terrain } from "../src/world/data";
+import { parseTile, terrainOf, type CityIndex } from "../src/world/data";
 import { streetProfiles, surfaceHeight } from "../src/world/ground";
 import { Lanes } from "../src/world/lanes";
 import { Streets } from "../src/world/streets";
 
+const flat = terrainOf({ x0: 0, z0: 0, cell: 10, w: 2, h: 2 }, new Float32Array(4));
 const road = (p: number[], c = 1) => streetProfiles({
   roads: [{ p, c, o: 1, n: 1, w: 40, l: 0 }] as CityIndex["roads"],
-}, { height: () => 0 } as Terrain)[0];
+}, flat)[0];
 
 test("crossing priority, following distance, bridges and vacated grid cells", () => {
   const space = new RoadSpace();
@@ -50,6 +51,23 @@ test("a one-way side road can turn into the middle of a through street", () => {
     previous.copy(d);
   }
   assert.ok(d.x > 0.99);
+});
+
+test("a tight corner stays on the road without losing the onward route", () => {
+  const streets = [road([0, -300, 0, 0]), road([0, 0, -300, 0])];
+  for (const r of streets) {
+    r.plo.fill(-1.3);
+    r.phi.fill(1.3);
+  }
+  const lanes = new Lanes(streets), net = new Network(streets, undefined, lanes);
+  const route = net.route(net.streets[0], true, 0, false);
+  net.plan(route, 0, false, () => 0);
+  assert.ok(route.turn);
+  const p = new Vector3(), d = new Vector3();
+  for (let s = 0; s <= route.turn.path.length; s += 0.05) {
+    routePose(route, route.turn.at + s, false, p, d);
+    assert.ok(lanes.contains(p.x, p.z, false));
+  }
 });
 
 test("cars brake for Badem, show brake lights, then roll on again", () => {

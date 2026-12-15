@@ -286,7 +286,7 @@ export class Cars {
 
   constructor(profiles: RoadProfile[], k: number, centres: [number, number][] = [], terrain?: (x: number, z: number) => number,
     readonly space = new RoadSpace(), private sound?: Sound) {
-    this.network = new Network(profiles, terrain);
+    this.network = new Network(profiles, terrain, space.lanes);
     const { streets } = this.network, r = this.random;
     let total = 0, count = 0;
     const hero: Street[] = [];

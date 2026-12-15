@@ -1,5 +1,7 @@
 // Street-level occupancy. Keep one oriented footprint per vehicle, indexed
 // by its centre. The largest half diagonal (a bus) is just over 6 metres.
+import type { Lanes } from "../world/lanes";
+
 const CELL = 14, REACH = 6.5;
 const key = (x: number, z: number) => x * 65536 + z;
 export type RoadUser = "parked" | "car" | "bus" | "tram" | "ride" | "walker";
@@ -28,6 +30,8 @@ export function overlaps(a: Body, b: Body, margin = 0) {
 }
 
 export class RoadSpace {
+  constructor(readonly lanes?: Lanes) {}
+
   private grid = new Map<number, Body[]>();
   private probe = new Body("car", 0, 0);
 

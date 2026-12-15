@@ -123,7 +123,7 @@ interface Set { kind: Kind; mesh: THREE.InstancedMesh; taxi?: THREE.InstancedMes
 
 export class Dressing {
   readonly group = new THREE.Group();
-  readonly traffic = new RoadSpace();
+  readonly traffic: RoadSpace;
   /** Whether street furniture (a bench, bin, shelter, kiosk or tea table) stands within r metres of (x, z). */
   occupied: (x: number, z: number, r: number) => boolean = () => false;
   /** static collision triangles (positions only) for Physics */
@@ -141,6 +141,7 @@ export class Dressing {
   private up = new THREE.Vector3(0, 1, 0);
 
   constructor(idx: CityIndex, profiles: RoadProfile[], roads: Lanes, material: THREE.Material, tier: Tier, space: WalkSpace, ground?: (x: number, z: number) => number) {
+    this.traffic = new RoadSpace(roads);
     const r = rnd(4242);
     const items: Record<Kind, number[]> = { lamp: [], bollard: [], bench: [], bin: [], shelter: [], kiosk: [], tea: [], car: [] };
     this.occupied = (x, z, rad) => (["bench", "bin", "shelter", "kiosk", "tea", "lamp"] as Kind[]).some((k) => {
