@@ -34,8 +34,10 @@ export class Network {
 
   constructor(profiles: RoadProfile[], private terrain?: (x: number, z: number) => number, private lanes = new Lanes(profiles)) {
     const key = (x: number, z: number) => `${Math.round(x / 2)},${Math.round(z / 2)}`;
+    const short: Street[] = [];
     for (const road of drivingRoads(profiles)) {
-      if (road.c > ROAD.street || road.total < 8) continue;
+      const connector = road.c === ROAD.main && road.oneway && road.total <= 16;
+      if (road.c > ROAD.street || road.total < (connector ? 4 : 8)) continue;
       for (const [start, end] of driveableRuns(road)) {
         const a = key(...road.pts[start]), b = key(...road.pts[end]);
         const length = road.along[end] - road.along[start], lanes = laneCount(road);
@@ -44,12 +46,40 @@ export class Network {
         const required = road.oneway ? 2.85 : 2.7 * lanes;
         const bus = road.c === ROAD.main && length > 16 && road.phi.every((hi, i) => hi - road.plo[i] >= required);
         const street = { road, start, end, length, a, b, lanes, paths: new Map(), bus };
+        if (connector) short.push(street);
+        if (length < 8) continue;
         this.streets.push(street);
         for (const k of road.oneway ? [a] : [a, b]) {
           const l = this.nodes.get(k);
           if (l) l.push(street); else this.nodes.set(k, [street]);
         }
       }
+    }
+
+    // OSM can split a straight avenue into pieces shorter than a bus.
+    // Follow a short link only to a matching onward lane, working back from
+    // the far end. Never use a sub-8 m piece as a separate spawn street.
+    for (let pass = 0; pass < 4; pass++) {
+      let added = false;
+      for (const s of short) {
+        if (s.bus || s.a === s.b || s.road.hasPinch) continue;
+        const p = s.road, [x,z] = p.pts[s.end], [ax,az] = p.pts[s.start];
+        const next = this.nodes.get(s.b)?.find(q => {
+          if (!q.bus || !q.road.oneway || q.road.bridge !== p.bridge || q.lanes !== s.lanes) return false;
+          const [u,v] = q.road.pts[q.start], [bx,bz] = q.road.pts[q.start+1];
+          return Math.hypot(u-x,v-z) < 0.1 && Math.abs(p.ys[s.end]-q.road.ys[q.start]) < 0.3 &&
+            (x-ax)*(bx-u)+(z-az)*(bz-v) > 0.95*s.length*Math.hypot(bx-u,bz-v);
+        });
+        if (!next || !p.phi.every((hi,i) => hi-p.plo[i] >= 2.85)) continue;
+        s.bus = true;
+        if (s.length < 8) {
+          const list = this.nodes.get(s.a) ?? [];
+          list.push(s);
+          this.nodes.set(s.a, list);
+        }
+        added = true;
+      }
+      if (!added) break;
     }
 
     // A side road can end midway along a through road. Add onward routes

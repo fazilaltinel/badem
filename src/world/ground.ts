@@ -424,8 +424,21 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: Pick<GroundLight, "
   const coll = new Builder({ col: false, wall: false, pat: false });
   const openings: THREE.Mesh[] = [];
   const lining = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true });
-  for (const p of profiles) if (p.bore) {
-    const surface = buildPassage(p.bore, t, cuts, coll);
+  // Batch nearby bores, especially the two directions of a divided road.
+  // Distant crossings keep separate bounds for frustum culling.
+  const groups: { x: number; z: number; builder: Builder }[] = [];
+  for (const { bore } of profiles) if (bore) {
+    const a = bore.road.pts[bore.entrance], b = bore.road.pts[bore.exit];
+    const x = (a[0]+b[0])/2, z = (a[1]+b[1])/2;
+    let group = groups.find(g => Math.hypot(x-g.x, z-g.z) < 350);
+    if (!group) {
+      group = { x, z, builder: new Builder({ wall: false, pat: false }) };
+      groups.push(group);
+    }
+    buildPassage(bore, t, cuts, coll, group.builder);
+  }
+  for (const { builder } of groups) {
+    const surface = builder.build({ normals: false });
     // Keep the positions for map taps on exposed ramps.
     const mesh = new THREE.Mesh(surface, lining);
     mesh.receiveShadow = true;

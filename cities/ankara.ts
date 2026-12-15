@@ -11,7 +11,19 @@ export const ankara: CityConfig = {
   demTiles: ["N39_00_E032_00"],
   outer: { bbox: [39.82, 32.7, 40.0, 33.0], demTiles: ["N39_00_E032_00"], cell: 40 },
   // Akay has several underground forks. Follow the north-to-west through lanes.
-  underpasses: [[204494303, 1536274164, 241495166, 852394884, 892171164, 124897308]],
+  underpasses: [
+    [204494303, 1536274164, 241495166, 852394884, 892171164, 124897308],
+    // The short open section on İnönü leads straight into a second tunnel.
+    [124897308, 124897331, 124897221],
+    // Atatürk Bulvarı
+    [10652795, 239008015, 239008017], [27800111, 239008014, 239008013],
+    // Hipodrom Caddesi to Talatpaşa Bulvarı and back
+    [226588013, 1220699118, 435399790, 435399795], [435399794, 435399789, 1220699117, 435399793],
+    // 2004 Kavşağı
+    [482612977, 124897341, 124897309], [482729152, 124897371, 16210183],
+    // Celal Bayar Bulvarı
+    [651940167, 646584819, 646584820], [1526181146, 646584821, 646584822],
+  ],
   // The Altındağ–Çankaya boundary (approximate) runs roughly south of Ulus and Gençlik Parkı
   districts: [{ name: "Altındağ", poly: [[39.9325, 32.8], [39.97, 32.8], [39.97, 32.9], [39.9325, 32.9]] }, { name: "Çankaya" }],
   // The citadel inside its walls (the hull of the mapped walls): old Ankara houses, timber and plaster

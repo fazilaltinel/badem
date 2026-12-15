@@ -5,10 +5,11 @@ import { Vector3 } from "three";
 import { buildUnderpasses } from "../pipeline/roads";
 import { Physics } from "../src/game/physics";
 import { Path } from "../src/life/path";
-import { Network } from "../src/life/driving";
+import { Body, overlaps } from "../src/life/roadSpace";
+import { Network, routePose } from "../src/life/driving";
 import { Cars } from "../src/life/traffic";
 import { terrainOf, type CityIndex } from "../src/world/data";
-import { makePortals, makeRoads } from "../src/world/ground";
+import { makePortals, makeRoads, type RoadProfile } from "../src/world/ground";
 import { Excavation } from "../src/world/excavation";
 
 test("a gap between mapped nodes never becomes a driveable link", () => {
@@ -33,6 +34,62 @@ test("an oblique cut removes the same area across terrain grid seams", () => {
   }
 });
 
+// A stationary rider holds a bus and two cars just inside each exit. Then
+// keep the same footprint overhead while traffic climbs the ramp. Follow
+// the same vehicles until the last vehicle clears the ramp.
+function checkQueues(cars: Cars, profiles: RoadProfile[]) {
+  const fleet = cars["cars"], network = cars["network"];
+  const queue = [fleet.find(c => c.bus)!, ...fleet.filter(c => !c.bus).slice(0,2)];
+  assert.ok(queue[0] && queue.length === 3);
+  for (const c of fleet) cars.space.remove(c.body);
+  fleet.splice(0, fleet.length, ...queue);
+  const rider = new Body("ride", 0.4, 1.18);
+  const stop = new Vector3(), dir = new Vector3();
+  let count = 0, slowest = 0;
+  for (const { bore } of profiles) {
+    if (!bore) continue;
+    const { road, exit, end } = bore;
+    const street = network.streets.find(s => s.road === road)!;
+    const lane = count % street.lanes;
+    queue.forEach((c,i) => {
+      c.route = network.route(street, true, lane, c.bus);
+      c.home = street;
+      c.lane = lane;
+      c.s = c.route.path.along[exit] - [14,28,40][i];
+      c.speed = 4; c.wait = 0;
+      routePose(c.route, c.s, c.bus, c.mv.position, dir);
+      const {x,y,z} = c.mv.position;
+      cars.space.place(c.body,x,y,z,Math.atan2(dir.x,dir.z),c.speed);
+    });
+    const path = queue[0].route.path;
+    path.sample(path.along[exit],stop,dir);
+    const yaw = Math.atan2(dir.x,dir.z);
+    cars.space.place(rider, stop.x, stop.y, stop.z, yaw);
+    const before = queue.map(c => c.mv.position.clone());
+    let frame = 0;
+    for (; frame < 420; frame++) {
+      if (frame === 120) {
+        assert.ok(queue.every(c => c.speed < 0.2 && c.mv.position.distanceTo(stop) < 34), `queue did not form at ${street.a}`);
+        cars.space.place(rider,stop.x,stop.y+5.6,stop.z,yaw);
+      }
+      cars.update(0.1,null,stop,450);
+      for (let i = 0; i < queue.length; i++) {
+        const c = queue[i];
+        assert.ok(c.mv.position.distanceTo(before[i]) < 2, "queue must clear without recycling");
+        before[i].copy(c.mv.position);
+        assert.ok(!overlaps(c.body,rider));
+        for (let j = 0; j < i; j++) assert.ok(!overlaps(c.body,queue[j].body));
+      }
+      if (frame > 120 && queue.every(c => c.route.street !== street || c.s > c.route.path.along[end])) break;
+    }
+    assert.ok(frame < 420, `queue did not clear at ${street.a}`);
+    slowest = Math.max(slowest,(frame-120)/10);
+    cars.space.remove(rider);
+    count++;
+  }
+  return { count, slowest };
+}
+
 for (const city of ["ankara","istanbul"]) test(city+" through lanes have a continuous floor and overhead clearance", async ctx => {
   const dir = "public/data/"+city+"/";
   const idx: CityIndex = JSON.parse(readFileSync(dir+"index.json","utf8"));
@@ -40,12 +97,17 @@ for (const city of ["ankara","istanbul"]) test(city+" through lanes have a conti
   const t = terrainOf(idx.terrain, Float32Array.from(new Int16Array(buf.buffer,buf.byteOffset,buf.length/2), v => v/10));
   const roads = makeRoads(idx, t, { apply: mat => mat });
   const net = new Network(roads.profiles,t.height,roads.lanes);
+  const queues = checkQueues(new Cars(roads.profiles,0.5,[],t.height),roads.profiles);
+  assert.equal(queues.count,idx.underpasses!.length);
+  ctx.diagnostic(`${queues.count} queues cleared, longest ${queues.slowest} s after release`);
   const { collision, bridges, pavement, cuts } = roads.solids();
   const phys = await Physics.create(t, () => true, () => null, idx.tile, collision, [bridges,makePortals(idx,t)!], 0.1875, pavement, cuts);
   const down = new Vector3(0,-1,0), pos = new Vector3();
-  assert.equal(roads.openings.length, city === "ankara" ? 1 : 2);
+  assert.equal(idx.underpasses?.length, city === "ankara" ? 10 : 6);
+  assert.ok(roads.openings.length <= idx.underpasses!.length / 2, `${roads.openings.length} passage meshes`);
   for (const link of idx.underpasses!) {
     const {road,start,end,entrance,exit} = roads.profiles[link.from].bore!;
+    ctx.diagnostic(`approach ${link.from}`);
     const street = net.streets.find(s => s.road === road)!;
     assert.ok(street && street.bus);
     for (const i of [entrance,exit])
@@ -86,7 +148,10 @@ for (const city of ["ankara","istanbul"]) test(city+" through lanes have a conti
     assert.ok(passed.size, `no through trip from approach ${link.from}`);
     let samples = 0;
     for (let lane = 0; lane < road.lanes; lane++) {
-      const {path} = net.route(street,true,lane,true);
+      const route = net.route(street,true,lane,true);
+      net.plan(route,lane,true,()=>0);
+      assert.ok(route.turn, `no bus exit from ${link.from} lane ${lane}`);
+      const {path} = route;
       assert.ok(Number.isFinite(path.length) && path.along[end] - path.along[start] > 100);
       for (let s = path.along[start]-1; s < path.along[end]+1; s += 0.75) {
         path.sample(s,pos);
@@ -100,6 +165,6 @@ for (const city of ["ankara","istanbul"]) test(city+" through lanes have a conti
     ctx.diagnostic(`${samples} lane probes over ${Math.round(road.along[end]-road.along[start])} m`);
   }
   const triangles = roads.openings.reduce((n,m) => n + m.geometry.attributes.position.count/3, 0);
-  assert.ok(triangles < 2500);
+  assert.ok(triangles < 15000);
   ctx.diagnostic(`${triangles} triangles in ${roads.openings.length} passage meshes`);
 });

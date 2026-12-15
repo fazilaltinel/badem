@@ -10,7 +10,14 @@ export const istanbul: CityConfig = {
   demTiles: ["N40_00_E028_00", "N41_00_E028_00"],
   outer: { bbox: [40.94, 28.8, 41.25, 29.16], demTiles: ["N40_00_E028_00", "N41_00_E028_00", "N40_00_E029_00", "N41_00_E029_00"], cell: 40 },
   // Haşim İşcan's parallel service passages share nodes with both main bores.
-  underpasses: [[91227580, 1148450971, 747087387], [1101578760, 1148450970, 91265210]],
+  underpasses: [
+    [91227580, 1148450971, 747087387], [1101578760, 1148450970, 91265210],
+    // Atatürk Bulvarı to Gazi Mustafa Kemalpaşa Caddesi and back
+    [887295435, 91227588, 677315596], [904287742, 91227581, 887295434],
+    // At Taksim follow Cumhuriyet Caddesi through the fork to Asker Ocağı.
+    [886025388, 167824191, 1214030597],
+    [1214030596, 1525631351, 1525631353, 167824699, 721158732, 721158733],
+  ],
   districts: [{ name: "Beyoğlu", ref: [41.0262, 28.9745] }, { name: "Fatih", ref: [41.0086, 28.9702] }],
   // İstanbul's street plates: white on signal red over a purple band with the district
   // OSM platforms at Taksim, Park Otel, Tarlabaşı, Eminönü and Aksaray.

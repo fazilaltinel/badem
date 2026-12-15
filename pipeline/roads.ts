@@ -143,16 +143,33 @@ export function buildPortals(proj: Projection, els: OsmElement[], box?: Box): [n
   return out;
 }
 
+// A surface way between consecutive tunnels carries two ramps. Divide it
+// once before fitting streets so each ramp owns its half and the two lanes
+// rejoin at a normal network node. Preserve other road indices.
+export function splitApproaches(roads: Road[], chains: number[][]) {
+  const exits = new Set(chains.map(ids => ids.at(-1)));
+  for (const [id] of chains) {
+    if (!exits.has(id)) continue;
+    const road = roads.find(r => r.osmId === id);
+    if (!road || road.pts.length !== 2) throw new Error(`Review shared approach ${id}`);
+    const [[x,z], [u,v]] = road.pts;
+    if (Math.hypot(u-x,v-z) < 160) throw new Error(`Short shared approach ${id}`);
+    const mid: [number,number] = [(x+u)/2,(z+v)/2];
+    roads.push({ ...road, pts: [mid, road.pts[1]] });
+    road.pts[1] = mid;
+  }
+}
+
 /** Keep the actual shared OSM nodes. Nearby carriageways often go different ways. */
 export function buildUnderpasses(proj: Projection, els: OsmElement[], roads: Road[], chains: number[][]): Underpass[] {
   const ways = new Map(els.filter(e => e.type === "way").map(e => [e.id, e]));
-  const used = new Set<number>();
+  const used = new Set<number>(), approaches = new Set<number>();
   return chains.map(ids => {
-    const chain = ids.map(id => {
+    const chain = ids.map((id, i) => {
       const e = ways.get(id);
       if (!e?.nodes?.length || !e.geometry || e.tags?.oneway !== "yes" || used.has(id))
         throw new Error(`Review missing, shared or reversed underpass way ${id}`);
-      used.add(id);
+      if (i > 0 && i < ids.length-1) used.add(id);
       return e;
     });
     for (let i = 1; i < chain.length; i++) {
@@ -166,7 +183,8 @@ export function buildUnderpasses(proj: Projection, els: OsmElement[], roads: Roa
     const approach = (id: number, at: number, point: [number, number]) => {
       const n = roads.findIndex(r => r.osmId === id && r.oneway && !r.bridge &&
         r.pts.at(at)!.every((x, i) => Math.abs(x-point[i]) < 0.01));
-      if (n < 0) throw new Error(`Review underpass approach ${id}`);
+      if (n < 0 || approaches.has(n)) throw new Error(`Review underpass approach ${id}`);
+      approaches.add(n);
       return n;
     };
     const from = approach(ids[0], -1, pts[0]), to = approach(ids.at(-1)!, 0, pts.at(-1)!);

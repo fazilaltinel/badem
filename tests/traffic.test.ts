@@ -53,6 +53,22 @@ test("a one-way side road can turn into the middle of a through street", () => {
   assert.ok(d.x > 0.99);
 });
 
+test("buses can follow a split avenue through short links without spawning on them", () => {
+  const avenue = (p: number[]) => road(p, 0);
+  const [start,link,tiny,end] = [[0,0,0,500], [0,500,0,640], [0,640,0,690], [0,690,0,1400]].map(avenue);
+  const net = new Network([start,link,tiny,end]);
+  assert.ok(!net.streets.some(s => s.road === tiny));
+  let route = net.route(net.streets[0],true,0,true);
+  for (const road of [link,tiny,end]) {
+    net.plan(route,0,true,()=>0);
+    assert.ok(route.turn);
+    route = route.turn.next;
+    assert.ok(route.street.road === road);
+  }
+  const corner = new Network([start,link,tiny,avenue([0,690,700,690])]);
+  assert.ok(!corner.streets.find(s => s.road === link)!.bus);
+});
+
 test("a tight corner stays on the road without losing the onward route", () => {
   const streets = [road([0, -300, 0, 0]), road([0, 0, -300, 0])];
   for (const r of streets) {
@@ -145,9 +161,13 @@ for (const city of ["ankara", "istanbul"]) test(`${city} traffic at low and high
   await walks.prepare(recs, profiles, () => Infinity);
   const material = new MeshLambertMaterial();
   const sites = city === "ankara" ? ["kugulu", "kizilay"] : ["galata", "istiklal"];
+  const ramp = city === "ankara" ? "akay" : "taksim";
+  const approach = idx.underpasses![city === "ankara" ? 1 : 5];
+  const tunnels = new Lanes(profiles.flatMap(p => p.bore ? [p.bore.road] : []));
+  sites.push(ramp);
   for (const site of sites) for (const k of [0.5, 1]) {
     const camera = new PerspectiveCamera(60, 1.55, 0.1, 3000);
-    const [x, z] = idx.hotspots.find(h => h.id === site)!.pos;
+    const [x, z] = site === ramp ? [approach.p[0]/10, approach.p[1]/10] : idx.hotspots.find(h => h.id === site)!.pos;
     const p = camera.position.set(x, height(x, z) + 1, z);
     camera.updateMatrixWorld();
     const tier = { name: k === 1 ? "high" : "low" } as Tier;
@@ -162,6 +182,8 @@ for (const city of ["ankara", "istanbul"]) test(`${city} traffic at low and high
       if (Math.hypot(a - x, c - z) < 220) parked.push(box(new Matrix4().makeRotationY(yaw).setPosition(a, b, c), 0.88, 2.15));
     }
     let samples = 0, outside = 0, collisions = 0, moving = 0;
+    const waits = new Map<number,number>();
+    let tunnelSamples = 0, longest = 0;
     const frames = process.env.TRAFFIC_REPORT ? 900 : 250;
     for (let i = 0; i <= frames; i++) {
       const dt = i ? 0.1 : 0;
@@ -172,9 +194,23 @@ for (const city of ["ankara", "istanbul"]) test(`${city} traffic at low and high
       for (const mv of trams.movers) if (mv.position.distanceToSquared(p) < 220 ** 2)
         obstacles.push(box(mv.matrix, 1.2, 3.25));
       for (const c of cars["cars"]) {
-        if (p.distanceToSquared(c.mv.position) > 200 ** 2) continue;
+        if (p.distanceToSquared(c.mv.position) > 200 ** 2) {
+          waits.delete(c.mv.id);
+          continue;
+        }
         const a = box(c.mv.matrix, c.bus ? 1.25 : 0.88, c.bus ? 6 : 2.15);
-        if (!lanes.contains(a.center.x, a.center.z, false) && !lanes.contains(a.center.x, a.center.z, true)) outside++;
+        const { road } = c.route.street;
+        const span = road.below;
+        if (span && c.s >= c.route.path.along[span[0]] && c.s <= c.route.path.along[span[1]]) {
+          if (!tunnels.contains(a.center.x, a.center.z, false)) outside++;
+          const wait = c.speed < 0.2 ? (waits.get(c.mv.id) ?? 0) + 1 : 0;
+          waits.set(c.mv.id, wait);
+          longest = Math.max(longest,wait);
+          tunnelSamples++;
+        } else {
+          waits.delete(c.mv.id);
+          if (!lanes.contains(a.center.x, a.center.z, false) && !lanes.contains(a.center.x, a.center.z, true)) outside++;
+        }
         for (const b of obstacles) if (a.center.distanceToSquared(b.center) < 14 ** 2 && a.intersectsOBB(b)) collisions++;
         obstacles.push(a);
         samples++;
@@ -182,6 +218,11 @@ for (const city of ["ankara", "istanbul"]) test(`${city} traffic at low and high
       }
     }
     t.diagnostic(`${site} × ${k}, ${samples} samples, ${collisions} overlaps, ${outside} off-road centres`);
+    if (site === ramp) {
+      t.diagnostic(`${site} × ${k}, ${tunnelSamples} ramp and tunnel samples, longest stop ${longest/10} s`);
+      if (process.env.TRAFFIC_REPORT) assert.ok(tunnelSamples > 0, "sample moving traffic on the underpass");
+      assert.ok(longest < 150, "no sustained standstill on the ramp");
+    }
     assert.ok(samples > 0 && moving > 0);
     assert.equal(collisions, 0);
     assert.equal(outside, 0);

@@ -31,8 +31,10 @@ export function connect(profiles: RoadProfile[], links: Underpass[], t: Terrain)
     // Leave the junctions at either end flat. Heights are estimates from the
     // surface DEM. Keep a full bus height of clearance below the crossing.
     let start = entrance, end = exit;
-    while (start > 1 && along[entrance]-along[start] < 62) start--;
-    while (end < pts.length-2 && along[end]-along[exit] < 62) end++;
+    // Give footbridges above the approach enough headroom. Keep at least
+    // two surface segments for lane transitions on short connectors.
+    while (start > 2 && along[entrance]-along[start] < 75) start--;
+    while (end < pts.length-3 && along[end]-along[exit] < 75) end++;
     const depth = 5.6;
     const ys = pts.map(([x,z], i) => {
       if (i <= start) return a.ys[i];
@@ -70,11 +72,10 @@ const asphalt = new THREE.Color("#595b60"), paint = new THREE.Color("#e4dfcd");
 const stone = new THREE.Color("#ada69c"), top = new THREE.Color("#d4cdbf"), base = new THREE.Color("#696866");
 const liner = new THREE.Color("#847f78"), soffit = new THREE.Color("#514e4d"), lamp = new THREE.Color("#fff1c8");
 
-export function buildPassage(bore: Bore, t: Terrain, cuts: Excavation, solid: Builder) {
+export function buildPassage(bore: Bore, t: Terrain, cuts: Excavation, solid: Builder, b: Builder) {
   const { road, start, entrance, exit, end } = bore;
   const { pts, ys, along, lanes } = road;
   const normals = sectionNormals(road);
-  const b = new Builder({ wall: false, pat: false });
   for (let j = start; j < end; j++) {
     const covered = j >= entrance && j < exit;
     const point = (i: number, u: number, h = 0, surface = false): V3 => {
@@ -129,5 +130,4 @@ export function buildPassage(bore: Bore, t: Terrain, cuts: Excavation, solid: Bu
       }
     }
   }
-  return b.build({ normals: false });
 }

@@ -9,7 +9,7 @@ const dm = (v: number) => Math.round(v * 10);
 import { paintGround } from "./ground";
 import { buildBuildings, KIND, packTile, resolveParts, ROOF, STYLE, type Building } from "./buildings";
 import { toLine, toPolys } from "./osm";
-import { buildUnderpasses, buildCrossings, buildPortals, buildRoads, buildTrees, ROAD_CLASS } from "./roads";
+import { buildUnderpasses, buildCrossings, buildPortals, buildRoads, buildTrees, splitApproaches, ROAD_CLASS } from "./roads";
 import { buildTerrain, sample } from "./terrain";
 import { buildOuter } from "./outer";
 import { covers, fitPlan, modelPlan } from "./landmarks";
@@ -491,6 +491,7 @@ for (const b of buildings) {
 // 5. streets, trees
 const inner = { x0: box.x0 + 2, z0: box.z0 + 2, x1: box.x1 - 2, z1: box.z1 - 2 };
 const roads = buildRoads(proj, osm.streets, inner);
+splitApproaches(roads, city.underpasses ?? []);
 // the ceremonial avenues are broad, whatever width OSM gives them (none: a footway's default)
 for (const r of roads) if (r.name === "Aslanlı Yol") r.w = Math.max(r.w, 15);
 // hero streets given their real width and lanes (between their two ends only)

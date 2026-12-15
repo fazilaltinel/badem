@@ -47,29 +47,46 @@ and animated parts by distance and tier. Compare phone and desktop views, triang
 draw counts, file sizes and frame times. Check the low tier and record device limits.
 Keep map rebuilds and their generated data in the same checkpoint.
 
-### 6A pilot progress
+### 6A underpass coverage
 
-Both main directions of Haşim İşcan in İstanbul and the north-to-west route at Akay
-in Ankara now connect. The city configs list the OSM ways in travel order. Rebuilding
-checks shared nodes and one-way directions. Depth (5.6 m), clearance (4.65 m) and
-ramp lengths are estimates from the terrain and available approach lengths.
-The warm ceiling strips use vertex colours, with no extra light sources.
+Use `/ankara?debug&underpass=1` or `/istanbul?debug&underpass=5` on the dev server.
+Change the number to check another entrance. Tap the open ramp to drop Badem
+below street level. A pair of numbers identifies two directions or distinct routes.
 
-- In development, open `/ankara?debug&underpass=0` or `/istanbul?debug&underpass=0`.
-  Use `underpass=1` for the other İstanbul direction. Tap just inside the opening
-  and check the camera, passing vehicles and the separate street overhead.
-- `tests/underpasses.test.ts` checks 2,509 lane positions, runs Badem's controller
-  over all three routes, checks both spawn levels and follows vehicles through
-  isolated links. The browser check covered both entrances and the Akay curve.
-- Ankara adds one passage mesh (2,072 triangles) and one terrain patch (net 180
-  terrain triangles). İstanbul adds two passages (1,498 triangles combined) and
-  one patch (net 246 terrain triangles). The rebuilt city indexes grew by 94 bytes
-  combined. At 390 × 844 on Low, one Akay interior sample showed 60 fps, 253 calls
-  and 1.01 million triangles for the whole view on desktop. Test on a real phone.
-- To continue 6A, review the remaining Akay forks and service connections, queues
-  in mixed traffic, rider journeys and the remaining 106 Ankara and 70 İstanbul
-  portal records. Several records can describe one mouth. Keep uncertain routes
-  closed until their links and geometry have been checked.
+| City | Preview | Route |
+| --- | --- | --- |
+| Ankara | 0, 1 | Akay north to west, then the next underpass on İsmet İnönü Bulvarı |
+| Ankara | 2, 3 | Atatürk Bulvarı |
+| Ankara | 4, 5 | Hipodrom Caddesi and Talatpaşa Bulvarı |
+| Ankara | 6, 7 | 2004 Kavşağı |
+| Ankara | 8, 9 | Celal Bayar Bulvarı |
+| İstanbul | 0, 1 | Haşim İşcan Alt Geçidi |
+| İstanbul | 2, 3 | Atatürk Bulvarı and Gazi Mustafa Kemalpaşa Caddesi |
+| İstanbul | 4, 5 | Cumhuriyet Caddesi to Tarlabaşı, and Tarlabaşı to Asker Ocağı via Taksim |
+
+The city configs list directed OSM ways. The pipeline checks node continuity and
+divides the straight open section between two tunnels on İnönü so the ramps meet
+at street level. The depth (5.6 m), clearance (4.65 m) and ramp lengths are estimates.
+Short one-way links can carry buses through to a matching lane on the next street.
+Warm ceiling strips use vertex colours. There are no extra light sources.
+
+- `tests/underpasses.test.ts` checks 13,879 lane positions, both spawn levels,
+  controller travel, through trips and bus exits. A rider blocks a queue of a bus
+  and two cars at each exit. With the rider moved overhead, the slowest queue
+  cleared the ramp in 17.9 s in Ankara and 20.3 s in İstanbul without recycling.
+- Run `TRAFFIC_REPORT=1 node --import tsx/esm --test tests/traffic.test.ts`
+  for 90 seconds of simulated traffic per site and density. Both densities at
+  Akay and Taksim showed no overlaps or off-road centres. Across 13,693 ramp
+  and tunnel samples there, the longest continuous stop was 0.2 s.
+- The 10 Ankara routes use five passage meshes (13,914 triangles). The six İstanbul
+  routes use three (8,352 triangles). Terrain cuts add 2,231 and 928 net triangles
+  respectively. The two indexes grew by 659 bytes combined since the pilot.
+  The desktop browser showed about 60 fps on Low at 390 × 844 inside Taksim
+  (134 calls, 0.82 million triangles). Confirm on a physical phone.
+- Continue 6A with the remaining Akay forks, service connections and rider journeys.
+  Review obstructions at Gençlik Caddesi and İstanbul Caddesi in Ankara. Coastal
+  roads in İstanbul also need below-sea-level handling. The 88 Ankara and 62 İstanbul
+  fallback portal records can include duplicates. Keep uncertain links closed.
 
 ### Phase 5 checkpoints
 
