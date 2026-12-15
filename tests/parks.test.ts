@@ -74,9 +74,9 @@ for (const city of ["ankara", "istanbul"]) test(`${city} park banks, planting an
     }
   }
   const trees = new Trees(idx, terrain);
-  const places = city === "ankara" ? ["kugulu", "segmenler"] : ["gezi"];
-  for (const place of places) {
-    const [x, z] = idx.hotspots.find(p => p.id === place)!.pos;
+  assert.ok(!idx.hotspots.some(h => h.id === "segmenler" || h.id === "gezi"));
+  const sites: Record<string, number[]> = city === "ankara" ? { kugulu: [797, 1440], segmenler: [967, 2098] } : { gezi: [1258, -2997] };
+  for (const [place, [x, z]] of Object.entries<number[]>(sites)) {
     const dist = (r: P2[]) => Math.min(...r.map(([a,b]) => Math.hypot(x-a, z-b)));
     const pd = ponds.reduce((a,b) => dist(a.ring) < dist(b.ring) ? a : b);
     const bank = Math.max(...pd.ring.map(([u,v]) => terrain.height(u,v))) - pd.y;

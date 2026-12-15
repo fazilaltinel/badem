@@ -3,6 +3,7 @@
 // Parked cars and street trees come from dressing.ts and the pipeline.
 import * as THREE from "three";
 import type { CityIndex, Terrain } from "./data";
+import type { Furniture } from "./furniture";
 import type { Lanes } from "./lanes";
 import type { Streets } from "./streets";
 import { Builder, rand, solidGeometry } from "./geom";
@@ -151,7 +152,7 @@ export class HeroStreets {
     return null;
   }
 
-  constructor(idx: CityIndex, private t: Terrain, private lanes: Lanes, private walls: Streets) {
+  constructor(idx: CityIndex, private t: Terrain, private lanes: Lanes, private walls: Streets, private furniture: Furniture) {
     const solid = new Builder({ col: false, wall: false, pat: false }) // (collision only: positions);
     for (const h of idx.heroes ?? []) this.build(h, idx, solid);
     const g = solidGeometry(solid);
@@ -272,19 +273,32 @@ export class HeroStreets {
     }
 
     // ---- pavements: brick planters (west side), green bins on posts, crossing signs
-    const brick = C("#9b4a32"), brickTop = C("#b8b0a2"), shrub = C("#4f7a3a"), iron = C("#3b3f42"), binGreen = C("#2f8a3e");
+    const brick = C("#9b4a32"), brickTop = C("#b8b0a2"), iron = C("#3b3f42"), binGreen = C("#2f8a3e");
+    const leaves = new THREE.IcosahedronGeometry(1, 0);
     for (let s = 20; s < L - 15; s += 24) {
       const d = wallAt(s, -1);
       if (d < hw + 4) continue; // (not where the pavement is narrow)
       const p = off(s, -(hw + 1.6)), y = t.height(p.x, p.z);
       if (this.lanes.contains(p.x, p.z, false, 1.05)) continue;
-      const box = (b: Builder) => b.box(p.x, y + 0.3, p.z, p.dx, p.dz, 0.9, 0.32, 0.45, brick, brickTop);
-      box(col); box(solid);
-      col.add(OCT, place(p.x, y + 0.85, p.z, 0.75, 0.6, 0.38, Math.atan2(p.dx, p.dz)), shrub);
+      if (!this.furniture.fits("planter", p.x, p.z)) continue;
+      this.furniture.add("planter", p.x, y, p.z, Math.atan2(-p.dz, p.dx));
+      solid.box(p.x, y + 0.3, p.z, p.dx, p.dz, 0.9, 0.32, 0.45, brick);
+      col.box(p.x, y + 0.24, p.z, p.dx, p.dz, 0.87, 0.3, 0.42, brick, C("#51412f"));
+      for (const side of [-1, 1]) {
+        col.box(p.x - p.dz * side * 0.397, y+0.575, p.z + p.dx * side * 0.397, p.dx, p.dz, 0.91, 0.049, 0.062, brickTop);
+        col.box(p.x + p.dx * side * 0.85, y+0.575, p.z + p.dz * side * 0.85, p.dx, p.dz, 0.06, 0.049, 0.335, brickTop);
+      }
+      for (let i = -1; i <= 1; i++) {
+        const h = 0.25 + 0.18 * rand(Math.floor(s), i+4);
+        col.add(leaves, place(p.x + p.dx*i*0.51, y+0.48+h*0.68, p.z + p.dz*i*0.51, 0.42, h, 0.36, s+i),
+          C(i === 0 ? "#688239" : "#4f7536"));
+      }
     }
     for (let s = 35; s < L - 15; s += 48) for (const side of [-1, 1]) {
       const p = off(s + (side > 0 ? 20 : 0), side * (hw + 0.55)), y = t.height(p.x, p.z);
       if (this.lanes.contains(p.x, p.z, false, 0.35)) continue;
+      if (!this.furniture.fits("bin", p.x, p.z)) continue;
+      this.furniture.add("bin", p.x, y, p.z, Math.atan2(-p.dz, p.dx));
       col.add(CYL[1], place(p.x, y + 0.5, p.z, 0.035, 1.0, 0.035), iron);
       col.add(CYL[1], place(p.x - side * p.dz * 0.2, y + 0.75, p.z + side * p.dx * 0.2, 0.2, 0.55, 0.2), binGreen);
     }

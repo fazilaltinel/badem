@@ -588,7 +588,11 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
 
     if (entry) {
       const depth = streets.projection(entry, 0.48);
-      if (depth > 0.1) ledge(b, entry, entry.floor + 2.62, 2.28, 0.16, depth, p.wall);
+      if (depth > 0.1) {
+        ledge(b, entry, entry.floor + 2.62, 2.28, 0.16, depth, p.wall);
+        const ground = Math.max(base, streets.ground((entry.ax + entry.bx) / 2, (entry.az + entry.bz) / 2));
+        ledge(b, entry, ground - 0.17, 2.02, entry.floor-ground+0.235, Math.min(depth, 0.28), p.wall.clone().multiplyScalar(0.8));
+      }
     }
     const classic = (p.local?.historic || p.local?.area === "ulus") && p.pattern !== PATTERN.ribbon;
     const long = p.pattern === PATTERN.modern;

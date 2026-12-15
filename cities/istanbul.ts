@@ -11,6 +11,11 @@ export const istanbul: CityConfig = {
   outer: { bbox: [40.94, 28.8, 41.25, 29.16], demTiles: ["N40_00_E028_00", "N41_00_E028_00", "N40_00_E029_00", "N41_00_E029_00"], cell: 40 },
   districts: [{ name: "Beyoğlu", ref: [41.0262, 28.9745] }, { name: "Fatih", ref: [41.0086, 28.9702] }],
   // İstanbul's street plates: white on signal red over a purple band with the district
+  // OSM platforms at Taksim, Park Otel, Tarlabaşı, Eminönü and Aksaray.
+  busStops: [
+    [41.04109, 28.98478], [41.03533, 28.98771], [41.03662, 28.9807],
+    [41.01926, 28.96498], [41.01119, 28.9483],
+  ],
   plate: { bg: "#c8202f", fg: "#ffffff", band: "#6b2c87", bandFg: "#ffffff", post: "#8d9297" },
   soundZones: [
     { k: "grandbazaar", lat: 41.0107, lon: 28.968, r: 140 },
@@ -141,6 +146,5 @@ export const istanbul: CityConfig = {
     { id: "galatakulesi", name: { tr: "Galata Kulesi", en: "Galata Tower" }, at: { tr: "Galata Kulesi'nde", en: "at the Galata Tower" }, note: { tr: "Ceneviz kulesi, 1348", en: "Genoese tower, 1348" }, lat: 41.0256, lon: 28.9741, dist: 300, pitch: 20, heading: 200 },
     { id: "istiklal", name: { tr: "İstiklal Caddesi", en: "İstiklal Avenue" }, at: { tr: "İstiklal'de", en: "on İstiklal Avenue" }, note: { tr: "Tünel'den Taksim'e", en: "From Tünel to Taksim" }, lat: 41.0336, lon: 28.9777, dist: 360, pitch: 30, heading: 40 },
     { id: "taksim", name: { tr: "Taksim Meydanı", en: "Taksim Square" }, at: { tr: "Taksim'de", en: "in Taksim Square" }, note: { tr: "Cumhuriyet Anıtı", en: "The Republic Monument" }, lat: 41.0369, lon: 28.9853, dist: 380, pitch: 30, heading: 20 },
-    { id: "gezi", name: { tr: "Taksim Gezi Parkı", en: "Taksim Gezi Park" }, lat: 41.03899, lon: 28.98695, dist: 260, pitch: 35, heading: 195 },
   ],
 };

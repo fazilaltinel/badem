@@ -561,7 +561,15 @@ vec3 paving(float kind, vec2 uv, float px) {
   } else if (vPave.x > 0.5) {
     float range = vPave.x < 1.5 ? 0.074 : 0.24;
     float fade = 1.0 - smoothstep(0.018, range, px);
-    if (fade > 0.0) diffuseColor.rgb *= mix(vec3(1.0), paving(vPave.x, uv, px), fade);
+    if (fade > 0.0) {
+      // A soldier course beside the kerb terminates the staggered slab joints.
+      vec2 slab = uv;
+      if (vPave.x > 2.5 && uv.y < 0.49) {
+        slab = vec2(uv.x * 3.66, (uv.y - 0.19) * 1.833);
+        diffuseColor.rgb *= 1.0 - 0.105 * fade;
+      } else if (vPave.x > 1.5) slab.y -= 0.49;
+      diffuseColor.rgb *= mix(vec3(1.0), paving(vPave.x, slab, px), fade);
+    }
     diffuseColor.rgb *= 1.0 + grain * 0.094;
   } else if (px > 0.0) {
     diffuseColor.rgb *= 1.0 + grain * 0.17;

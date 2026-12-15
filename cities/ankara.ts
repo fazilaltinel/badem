@@ -15,6 +15,11 @@ export const ankara: CityConfig = {
   // The citadel inside its walls (the hull of the mapped walls): old Ankara houses, timber and plaster
   oldTowns: [[[39.93892, 32.86172], [39.93793, 32.86312], [39.93761, 32.86378], [39.93759, 32.86427], [39.9389, 32.86559], [39.93935, 32.86568], [39.94163, 32.8659], [39.94185, 32.86534], [39.9421, 32.86361], [39.94204, 32.86193]]],
   // Plates since 2021: the whole name in white on one line on brick red, a black band below with the district, on a black post
+  // OSM platforms on and around Atatürk Bulvarı, including Güvenpark.
+  busStops: [
+    [39.92265, 32.85405], [39.92509, 32.85462], [39.924, 32.85476], [39.92401, 32.85443],
+    [39.92364, 32.8547], [39.92114, 32.85625], [39.92388, 32.85438], [39.9189, 32.85438], [39.91832, 32.85397],
+  ],
   plate: { bg: "#b5383a", fg: "#ffffff", band: "#161616", bandFg: "#ffffff", oneLine: true, post: "#1f2123" },
   // Tunalı Hilmi from Kuğulu Park to John F. Kennedy Caddesi: three lanes north, cars parked along the right
   // kerb, Turkish flags strung across, shops all the way
@@ -113,6 +118,5 @@ export const ankara: CityConfig = {
     { id: "genclik", name: { tr: "Gençlik Parkı", en: "Gençlik Park" }, at: { tr: "Gençlik Parkı'nda", en: "in Gençlik Park" }, note: { tr: "Havuzlu cumhuriyet parkı", en: "A Republic-era park with a pool" }, lat: 39.9366, lon: 32.8497, dist: 380, pitch: 30, heading: 330 },
     { id: "kugulu", name: { tr: "Kuğulu Park", en: "Swan Park" }, at: { tr: "Kuğulu Park'ta", en: "at Swan Park" }, note: { tr: "Kuğuların havuzu", en: "The swans' pond" }, lat: 39.9016, lon: 32.8607, dist: 300, pitch: 28, heading: 180 },
     { id: "atakule", name: { tr: "Atakule", en: "Atakule" }, at: { tr: "Atakule'de", en: "at Atakule" }, note: { tr: "125 metrelik kule, 1989", en: "125 m tower, 1989" }, lat: 39.8858, lon: 32.8557, dist: 480, pitch: 22, heading: 200 },
-    { id: "segmenler", name: { tr: "Seğmenler Parkı", en: "Seğmenler Park" }, lat: 39.8961, lon: 32.86231, dist: 250, pitch: 36, heading: 155 },
   ],
 };

@@ -31,6 +31,19 @@ float fHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx
 float fBox(float d, float hw, float aa) { return 1.0 - smoothstep(hw - aa, hw + aa, abs(d)); }
 float fBand(float v, float lo, float hi, float aa) { return smoothstep(lo - aa, lo + aa, v) * (1.0 - smoothstep(hi - aa, hi + aa, v)); }
 
+// Dressed stone courses end at a narrow sill beneath the plaster.
+vec3 footing(vec3 wall, float u, float v, float seed, float aa) {
+  float row = floor((v - 0.39) / 0.32);
+  vec2 cell = vec2(u / 0.76 + 0.5 * mod(row, 2.0), (v - 0.39) / 0.32);
+  vec2 border = (0.5 - abs(fract(cell) - 0.5)) * vec2(0.76,0.32);
+  float cut = min(border.x, border.y);
+  float grain = fHash(floor(cell) + seed);
+  vec3 stone = mix(wall, vec3(0.37,0.34,0.30), 0.49) * (0.69 + 0.17 * grain);
+  float detail = 1.0 - smoothstep(0.012, 0.07, aa);
+  stone *= 1.0 + detail * (0.12 * fBand(cut, 0.006, 0.014, aa) - 0.27 * fBox(cut, 0.006, aa));
+  return stone * (1.0 + 0.32 * fBand(v, 0.39, 0.45, aa));
+}
+
 // Ordinary commercial streets. The mapped shopping rows have their own display windows.
 vec3 shopFloor(vec3 wall, float u, float v, float len, float gh, float seed, float aa) {
   float width = len / max(1.0, floor(len / 4.4 + 0.5));
@@ -78,7 +91,7 @@ vec3 shopFloor(vec3 wall, float u, float v, float len, float gh, float seed, flo
 vec3 entry(vec3 wall, float x, float y, float aa, float kind) {
   vec3 wood = kind < 0.46 ? vec3(0.19,0.079,0.038) : vec3(0.044,0.082,0.086);
   float side = abs(x);
-  if (y < 0.075) return wall * 0.68;
+  if (y < 0.075) return mix(wall, vec3(0.39,0.35,0.31), 0.58) * (0.61 + 0.55 * fBand(y, 0.049, 0.073, aa));
   if (side > 0.86 || y > 2.5) return wall * (side < 0.96 ? 0.47 : 1.11);
   float hinge = abs(side - 0.41);
   float pane = fBox(hinge, 0.305, aa);
@@ -126,10 +139,7 @@ vec3 facade(vec3 base, float px) {
   if (px > 2.4 || (px >= 0.48 && v < gh)) return avg;
   float fade = smoothstep(0.15, 0.48, px);
   // Solid stepped plinth below the first floor, including the downhill end of shops.
-  if (v < 0.0) {
-    float joint = fBox(mod(-v, 0.38) - 0.19, 0.012, aa);
-    return mix(base * (0.66 - 0.1 * joint), avg, fade);
-  }
+  if (v < 0.0) return mix(footing(base, u, v, seed, aa), avg, fade);
   if (vPat.z < 0.0 && v < gh) return mix(base * 0.69, avg, fade);
   if (gh > 0.5 && v < gh && len > 0.01)
     return mix(shopFloor(base, u, v, len, gh, seed, aa), avg, fade);
@@ -166,6 +176,7 @@ vec3 facade(vec3 base, float px) {
     if (px >= 0.48) return avg;
   }
   if (entrance && v < 2.62 && abs(mid) < 1.05) return mix(entry(base, mid, v, aa, style), avg, fade);
+  if (v < 0.46 && p != 2 && p != 5) return mix(footing(base, u, v, seed, aa), avg, fade);
   float y = fv - sill;
   float edge = min(u, len - u);
   float top = H - v;

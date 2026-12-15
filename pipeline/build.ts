@@ -1147,6 +1147,7 @@ const index = {
   signs,
   heroes,
   parks,
+  busStops: city.busStops?.map(([lat, lon]) => project(proj, lat, lon).map(dm)),
   plate: city.plate,
   portals: buildPortals(proj, osm.streets, inner).map(([x, z, dx, dz, w]) => [dm(x), dm(z), Math.round(dx * 100), Math.round(dz * 100), dm(w)]),
   trees: trees.flatMap(([x, z, k]) => [dm(x), dm(z), k]),

@@ -6,6 +6,8 @@ import type { Tier } from "../engine/quality";
 import type { CityIndex } from "../world/data";
 import { laneCount, type RoadProfile } from "../world/ground";
 import type { Lanes } from "../world/lanes";
+import { Furniture, platform } from "../world/furniture";
+import { stopGeometry, stopGlass } from "./stops";
 import { bench } from "../world/bench";
 import { Builder } from "../world/geom";
 import { CYL, OCT, place } from "../world/shapes";
@@ -23,12 +25,18 @@ const ROAD = { main: 0, street: 1, ped: 3 };
 /** indices into CAR_COLORS without the taxi yellow */
 const PARKED = CAR_COLORS.map((c, i) => [c, i] as const).filter(([c]) => c.getHexString() !== "f2c400").map(([, i]) => i);
 
-type Kind = "lamp" | "bollard" | "bench" | "bin" | "shelter" | "kiosk" | "tea" | "car";
+type Kind = "lamp" | "bollard" | "bench" | "bin" | "shelter" | "stop" | "kiosk" | "tea" | "car";
 
 // geometry in a local frame: +z faces the street, y up, origin on the ground
-function lampGeometry() {
+function lampGeometry(distant = false) {
   const b = new Builder();
   const iron = C("#1f2b27"), glass = C("#fff1c4");
+  if (distant) {
+    b.box(0, 2.12, 0, 1, 0, 0.075, 2.12, 0.075, iron);
+    b.box(0, 4.25, 0.36, 1, 0, 0.085, 0.05, 0.42, iron);
+    b.box(0, 4.04, 0.62, 1, 0, 0.16, 0.18, 0.16, glass);
+    return b.build();
+  }
   b.add(OCT, place(0, 0.35, 0, 0.16, 0.7, 0.16), iron); // fluted base
   b.add(CYL[1], place(0, 2.3, 0, 0.065, 3.9, 0.065), iron);
   b.add(CYL[1], place(0, 4.25, 0.32, 0.03, 0.7, 0.03, 0, Math.PI / 2), iron); // the arm out over the pavement
@@ -54,23 +62,14 @@ function benchGeometry() {
 }
 function binGeometry() {
   const b = new Builder();
-  b.add(CYL[1], place(0, 0.42, 0, 0.22, 0.84, 0.22), C("#2f4a3a"));
-  b.add(CYL[1], place(0, 0.86, 0, 0.24, 0.05, 0.24), C("#3a3f3c"));
-  b.add(OCT, place(0, 0.889, 0, 0.162, 0.01, 0.162), C("#211f1c"));
-  for (const h of [0.1, 0.7]) b.add(OCT, place(0, h, 0, 0.23, 0.045, 0.23), C("#34413b"));
-  return b.build();
-}
-function shelterGeometry() {
-  const b = new Builder();
-  const frame = C("#3a4048"), glass = C("#a9c4cc"), red = C("#c8302a"), wood = C("#8a5a34");
-  b.box(0, 2.5, 0, 1, 0, 1.8, 0.06, 0.75, frame);
-  b.box(0, 1.35, -0.7, 1, 0, 1.75, 1.05, 0.02, glass);
-  for (const x of [-1.75, 1.75]) b.box(x, 1.25, -0.4, 1, 0, 0.04, 1.25, 0.35, frame);
-  b.box(1.75, 1.5, 0.1, 1, 0, 0.05, 0.85, 0.12, red); // the route board
-  for (const x of [-0.59, 0.59]) b.box(x, 1.32, -0.67, 1, 0, 0.031, 1.17, 0.033, frame);
-  for (const x of [-1, 1]) b.box(x, 0.222, -0.45, 1, 0, 0.038, 0.222, 0.107, frame);
-  for (const z of [-0.55, -0.438, -0.326]) b.box(0, 0.48, z, 1, 0, 1.2, 0.03, 0.049, wood);
-  b.box(0, 2.435, 0.749, 1, 0, 1.797, 0.038, 0.012, red);
+  const metal = C("#303c39");
+  const shell = new THREE.LatheGeometry([[0.175, 0.04], [0.226, 0.68], [0.25, 0.71],
+    [0.25, 0.76], [0.165, 0.77], [0.146, 0.69]].map(([x,y]) => new THREE.Vector2(x,y)), 10);
+  b.add(shell, place(0, 0, 0, 1, 1, 1), C("#39574b"));
+  b.add(CYL[0], place(0, 0.044, 0, 0.19, 0.112, 0.19), metal);
+  b.add(CYL[0], place(0, 0.667, 0, 0.166, 0.024, 0.166), C("#171a18"));
+  for (const x of [-0.22, 0.22]) b.box(x, 0.79, 0, 1, 0, 0.015, 0.133, 0.04, metal);
+  b.add(new THREE.CylinderGeometry(0.16, 0.26, 0.052, 8), place(0, 0.93, 0, 1, 1, 1), metal);
   return b.build();
 }
 function kioskGeometry() {
@@ -107,16 +106,16 @@ function teaGeometry() {
 }
 
 /** Half extents (x along, y, z toward street) and centre height of each solid kind's collision box. */
-const SOLID: Partial<Record<Kind, [number, number, number, number][]>> = {
+const SOLID: Partial<Record<Kind, [number, number, number, number, number?, number?][]>> = {
   car: [[2.15, 0.42, 0.88, 0.52], [1.15, 0.24, 0.8, 1.12]],
   bench: [[0.8, 0.03, 0.22, 0.45]],
-  shelter: [[1.8, 0.06, 0.75, 2.5]],
+  shelter: [[1.87, 0.068, 0.77, 2.35], [1.18, 0.028, 0.21, 0.45, 0, -0.35], [1.72, 1.08, 0.044, 1.14, 0, -0.65], [0.062, 1.04, 0.57, 1.23, -1.72, -0.08]],
   kiosk: [[1.2, 1.2, 0.85, 1.2]],
   tea: [[0.36, 0.28, 0.36, 0.28]],
   bin: [[0.22, 0.43, 0.22, 0.43]],
 };
 /** Draw distance (m) per kind at High; scaled by tier. */
-const RANGE: Record<Kind, number> = { lamp: 650, bollard: 180, bench: 260, bin: 200, shelter: 450, kiosk: 450, tea: 300, car: 450 };
+const RANGE: Record<Kind, number> = { lamp: 650, bollard: 180, bench: 260, bin: 200, shelter: 310, stop: 190, kiosk: 450, tea: 300, car: 450 };
 const TIER_RANGE: Record<Tier["name"], number> = { lowest: 0.4, low: 0.55, medium: 0.75, high: 1, ultra: 1.35 };
 
 interface Set { kind: Kind; mesh: THREE.InstancedMesh; taxi?: THREE.InstancedMesh; far?: THREE.InstancedMesh; items: number[]; colors?: THREE.Color[]; cidx?: number[]; pitch?: number[] } // items: x, y, z, yaw
@@ -129,6 +128,7 @@ export class Dressing {
   /** static collision triangles (positions only) for Physics */
   readonly collision: THREE.BufferGeometry;
   private sets: Set[] = [];
+  private glass?: THREE.InstancedMesh;
   private shadows = shade(this.group, 1024);
   private last = new THREE.Vector3(1e9, 0, 0);
   private lastHeight = Infinity;
@@ -140,15 +140,14 @@ export class Dressing {
   private one = new THREE.Vector3(1, 1, 1);
   private up = new THREE.Vector3(0, 1, 0);
 
-  constructor(idx: CityIndex, profiles: RoadProfile[], roads: Lanes, material: THREE.Material, tier: Tier, space: WalkSpace, ground?: (x: number, z: number) => number) {
+  constructor(idx: CityIndex, profiles: RoadProfile[], roads: Lanes, material: THREE.Material, tier: Tier, space: WalkSpace, ground?: (x: number, z: number) => number, readonly furniture = new Furniture()) {
     this.traffic = new RoadSpace(roads);
     const r = rnd(4242);
-    const items: Record<Kind, number[]> = { lamp: [], bollard: [], bench: [], bin: [], shelter: [], kiosk: [], tea: [], car: [] };
-    this.occupied = (x, z, rad) => (["bench", "bin", "shelter", "kiosk", "tea", "lamp"] as Kind[]).some((k) => {
-      const a = items[k];
-      for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - x) < rad + 1.5 && Math.abs(a[i + 2] - z) < rad + 1.5) return true;
-      return false;
-    });
+    const items: Record<Kind, number[]> = { lamp: [], bollard: [], bench: [], bin: [], shelter: [], stop: [], kiosk: [], tea: [], car: [] };
+    this.occupied = furniture.occupied;
+    const trunks = new Set<number>();
+    const treeKey = (x: number, z: number) => Math.floor(x) * 65536 + Math.floor(z);
+    for (let i = 0; i < idx.trees.length; i += 3) trunks.add(treeKey(idx.trees[i]/10, idx.trees[i+1]/10));
     const carCol: number[] = [];
     const carPitch: number[] = [];
     // (solemn places, Anıtkabir and the parliament, get no kiosks or tea tables anywhere in their grounds)
@@ -227,6 +226,18 @@ export class Dressing {
       }
       const yaw = along ? Math.atan2(D.x, D.z) : Math.atan2(-nx * Math.sign(off), -nz * Math.sign(off));
       const y = ground ? ground(x, z) : P.y;
+      if (k !== "car") {
+        if (!furniture.fits(k, x, z)) return false;
+        const w = k === "shelter" ? 1.87 : k === "bench" ? 0.8 : k === "kiosk" ? 1.21 : k === "tea" ? 0.78 : 0;
+        const depth = k === "shelter" ? 0.77 : k === "kiosk" ? 0.88 : k === "bench" ? 0.25 : k === "tea" ? 0.78 : 0;
+        const cx = Math.cos(yaw), sx = Math.sin(yaw);
+        for (const u of w ? [-w, 0, w] : [0]) for (const v of depth ? [-depth, depth] : [0]) {
+          const a = x + cx*u + sx*v, b = z - sx*u + cx*v;
+          if (trunks.has(treeKey(a, b)) || xing.has(ck(a, b))) return false;
+          if (w && (!space.clear(a, y, b, current?.bridge, true) || (ground && Math.abs(ground(a, b)-y) > 0.16))) return false;
+        }
+        furniture.add(k, x, y, z, yaw);
+      }
       if (k === "car") {
         const b = new Body("parked", 0.99, 2.18);
         if (!this.traffic.free(b, x, y, z, yaw, 0.2)) return false;
@@ -238,6 +249,19 @@ export class Dressing {
       return true;
     };
 
+    for (const [a, b] of idx.busStops ?? []) {
+      const cx = Math.floor(a / (10 * RC)), cz = Math.floor(b / (10 * RC));
+      const segments: [RoadProfile, number][] = [];
+      for (let i = cx-2; i <= cx+2; i++) for (let j = cz-2; j <= cz+2; j++)
+        segments.push(...roadGrid.get(`${i},${j}`) ?? []);
+      const match = platform(a/10, b/10, segments);
+      if (!match) continue;
+      const { road, i, u, side } = match;
+      current = road;
+      const path = Path.fromProfile(road);
+      const s = path.along[i-1]*(1-u) + path.along[i]*u;
+      if (!put("shelter", path, s, side*(road.hw+1.44))) put("stop", path, s, side*(road.hw+0.72));
+    }
     for (const pr of profiles) {
       current = pr;
       if (pr.total < 20) continue;
@@ -267,9 +291,6 @@ export class Dressing {
           const side = r() < 0.5 ? 1 : -1, edge = pr.hw >= 3 ? pr.hw - 1.1 : pr.hw + 0.35;
           if (put("bench", path, s, side * edge) && r() < 0.45) put("bin", path, s + 1.3, side * edge);
         }
-      }
-      if (main && L > 120) for (let s = 60 + r() * 100; s < L - 40; s += 320 + r() * 200) {
-        if (put("shelter", path, s, pr.hw + 1.3)) put("bin", path, s + 2.6, pr.hw + 0.6);
       }
       if ((main || street) && !main && L > 25) for (let s = 15 + r() * 40; s < L - 10; s += 70 + r() * 60) put("bin", path, s, (r() < 0.5 ? 1 : -1) * (pr.hw + 0.6));
       // Keep both ends inside the local lane band, including on narrowing streets.
@@ -332,7 +353,7 @@ export class Dressing {
     }
 
     // instanced sets
-    const geos: Record<Kind, () => THREE.BufferGeometry> = { lamp: lampGeometry, bollard: bollardGeometry, bench: benchGeometry, bin: binGeometry, shelter: shelterGeometry, kiosk: kioskGeometry, tea: teaGeometry, car: carGeometry };
+    const geos: Record<Kind, () => THREE.BufferGeometry> = { lamp: lampGeometry, bollard: bollardGeometry, bench: benchGeometry, bin: binGeometry, shelter: () => stopGeometry(true), stop: () => stopGeometry(false), kiosk: kioskGeometry, tea: teaGeometry, car: carGeometry };
     for (const k of Object.keys(items) as Kind[]) {
       const n = items[k].length / 4;
       if (!n) continue;
@@ -347,6 +368,12 @@ export class Dressing {
         if (taxis) set.taxi = batch(this.group, carGeometry(false, true), taxis);
         set.colors = CAR_COLORS; set.cidx = carCol; set.pitch = carPitch;
         set.far = batch(this.group, distantVehicle(false), n);
+      }
+      if (k === "lamp") set.far = batch(this.group, lampGeometry(true), n, material);
+      if (k === "shelter") {
+        const { g, m } = stopGlass();
+        this.glass = batch(this.group, g, n, m);
+        this.glass.instanceMatrix = mesh.instanceMatrix;
       }
       this.sets.push(set);
       this.group.add(mesh);
@@ -363,10 +390,10 @@ export class Dressing {
       const it = items[k];
       for (let i = 0; i < it.length; i += 4) {
         const [x, y, z, yaw] = [it[i], it[i + 1], it[i + 2], it[i + 3]];
-        for (const [hx, hy, hz, cy] of SOLID[k]!) {
+        for (const [hx, hy, hz, cy, ox = 0, oz = 0] of SOLID[k]!) {
           // cars are laid along the street (their local z is the direction of travel): swap the extents
           const [ex, ez] = k === "car" ? [hz, hx] : [hx, hz];
-          const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => corner(x, z, yaw, a * ex, b * ez));
+          const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => corner(x, z, yaw, ox + a * ex, oz + b * ez));
           const y0 = y + cy - hy, y1 = y + cy + hy;
           const V = (j: number, yy: number) => [pts[j][0], yy, pts[j][1]];
           const quad = (a: number[], b: number[], c: number[], d: number[]) => tris.push(...a, ...b, ...c, ...a, ...c, ...d);
@@ -397,12 +424,13 @@ export class Dressing {
       set.mesh.count = 0;
       if (set.far) set.far.count = 0;
       if (set.taxi) set.taxi.count = 0;
+      const detail = set.kind === "lamp" ? 48 + 60 * this.scale : 100 + 60 * this.scale;
       if (height < R) for (let i = 0; i < it.length; i += 4) {
         const dx = it[i] - at.x, dz = it[i + 2] - at.z;
         const d2 = dx * dx + dz * dz;
         if (d2 > R2) continue;
         const near = set.taxi && set.cidx![i / 4] === 0 ? set.taxi : set.mesh;
-        const mesh = set.far && d2 + height * height > (100 + 60 * this.scale) ** 2 ? set.far : near;
+        const mesh = set.far && d2 + height * height > detail ** 2 ? set.far : near;
         const n = mesh.count++;
         this.p.set(it[i], it[i + 1], it[i + 2]);
         if (set.pitch) this.q.setFromEuler(this.e.set(set.pitch[i / 4], it[i + 3], 0, "YXZ"));
@@ -415,6 +443,10 @@ export class Dressing {
           const d = set.kind === "car" ? 2.88 : size ? size[2] * 1.82 : 0.35;
           this.shadows.setMatrixAt(this.shadows.count++, this.m.multiply(place(0, 0.021, 0, w, 1, d)));
         }
+      }
+      if (set.kind === "shelter" && this.glass) {
+        this.glass.count = set.mesh.count;
+        this.glass.visible = this.glass.count > 0;
       }
       upload(set.mesh);
       if (set.far) upload(set.far);

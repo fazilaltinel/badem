@@ -33,8 +33,17 @@ function drawPlate(ctx: CanvasRenderingContext2D, x: number, y: number, name: st
   ctx.beginPath();
   roundRect(ctx, x + 2, y + 2, CELL_W - 4, CELL_H - 4, r);
   ctx.clip();
+  const rim = new Path2D();
+  rim.moveTo(x+14, y+5); rim.lineTo(x+CELL_W-14, y+5);
   ctx.fillStyle = style.bg; ctx.fillRect(x, y, CELL_W, CELL_H);
   ctx.fillStyle = style.band; ctx.fillRect(x, y + CELL_H - band, CELL_W, band);
+  ctx.strokeStyle = "rgba(255,248,226,0.64)"; ctx.lineWidth = 3; ctx.stroke(rim);
+  for (const a of [13, CELL_W-13]) {
+    ctx.beginPath(); ctx.arc(x+a, y+CELL_H*0.38, 4.5, 0, 2*Math.PI);
+    ctx.fillStyle = "#812a2b"; ctx.fill();
+    ctx.beginPath(); ctx.arc(x+a, y+CELL_H*0.38-2, 3.5, 0, 2*Math.PI);
+    ctx.fillStyle = "#d3cbbf"; ctx.fill();
+  }
   ctx.restore();
   ctx.fillStyle = style.fg; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
   const font = (s: number) => `700 ${s}px "Arial Narrow", "Roboto Condensed", Arial, sans-serif`;
@@ -79,7 +88,7 @@ export function makeSigns(idx: CityIndex, t: Terrain): THREE.Group | null {
   const texs: THREE.CanvasTexture[] = [];
   for (let pg = 0; pg < pages; pg++) {
     const cv = document.createElement("canvas");
-    cv.width = CELL_W * COLS; cv.height = CELL_H * PAGE_ROWS;
+    cv.width = CELL_W * COLS; cv.height = CELL_H * Math.min(PAGE_ROWS, Math.ceil((cells.size-pg*perPage)/COLS));
     const ctx = cv.getContext("2d")!;
     for (const [k, i] of cells) {
       if (Math.floor(i / perPage) !== pg) continue;
@@ -99,7 +108,7 @@ export function makeSigns(idx: CityIndex, t: Terrain): THREE.Group | null {
     tex.anisotropy = 8;
     texs.push(tex);
   }
-  const rows = PAGE_ROWS;
+  const rowsPerPage = texs.map(t => t.image.height / (TOUCH ? CELL_H / 2 : CELL_H));
 
   const pos: number[][] = texs.map(() => []), uv: number[][] = texs.map(() => []), post: number[] = [];
   let page = 0;
@@ -114,15 +123,19 @@ export function makeSigns(idx: CityIndex, t: Terrain): THREE.Group | null {
   };
   for (const s of signs) {
     const x = s.x / 10, z = s.z / 10, g = t.height(x, z);
-    box(x, g - 0.2, z, 0.045, POST_H + 0.25);
+    box(x, g - 0.2, z, 0.045, POST_H + PLATE_H);
+    box(x, g - 0.06, z, 0.077, 0.23);
     s.p.forEach((p, k) => {
       const ci = cells.get(`${p.n}|${s.d}|${s.m ?? ""}`)!;
       page = Math.floor(ci / perPage);
       const i = ci % perPage;
       const u0 = (i % COLS) / COLS, u1 = u0 + 1 / COLS;
+      const rows = rowsPerPage[page];
       const v1 = 1 - Math.floor(i / COLS) / rows, v0 = v1 - 1 / rows;
       const l = Math.hypot(p.dx, p.dz) || 1, dx = p.dx / l, dz = p.dz / l;
       const y0 = g + POST_H - 0.05 - k * (PLATE_H + 0.06), y1 = y0 + PLATE_H;
+      box(x, y0 + 0.039, z, 0.062, 0.055);
+      box(x, y1 - 0.09, z, 0.062, 0.055);
       const ax = x + dx * 0.05, az = z + dz * 0.05, bx = x + dx * (0.05 + PLATE_W), bz = z + dz * (0.05 + PLATE_W);
       const nx = -dz * 0.012, nz = dx * 0.012; // both faces, a hair apart
       quad(new THREE.Vector3(ax + nx, y0, az + nz), new THREE.Vector3(bx + nx, y0, bz + nz), new THREE.Vector3(bx + nx, y1, bz + nz), new THREE.Vector3(ax + nx, y1, az + nz), u0, v0, u1, v1);

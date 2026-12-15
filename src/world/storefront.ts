@@ -244,6 +244,9 @@ export class Storefronts {
     strip(split + 0.02, right, 0.98, right);
     strip(0.98, right, 1, 0);
     b.box(x - dz * 0.12, top, z + dx * 0.12, dx, dz, w/2 + 0.06, 0.065, 0.15, trim);
+    // The step returns into the recessed door, clear of the glass display.
+    const door = pt(flip ? 0.85 : 0.15, 0.135, base);
+    b.box(door.x, base - 0.052, door.z, dx, dz, w*0.13, 0.157, 0.124, new THREE.Color("#887869"), new THREE.Color("#c2b6a3"));
     return trim;
   }
 

@@ -26,6 +26,7 @@ import { featureModels, placeLandmarks } from "./world/landmarks";
 import { Streets } from "./world/streets";
 import { TileManager } from "./world/tiles";
 import { setBazaar } from "./world/bazaar";
+import { Furniture } from "./world/furniture";
 import { makeSigns } from "./world/signs";
 import { HeroStreets } from "./world/hero";
 import { Parks } from "./world/parks";
@@ -399,18 +400,19 @@ async function main() {
 
   // the street-level life of the city: made once the city is on screen, a piece a frame (it shows only
   // close up), nearest the camera's way first; dropping Badem in before it is all made waits for it
+  const furniture = new Furniture();
   let heroes: HeroStreets | null = null;
   later.push(
     () => { signs = makeSigns(idx, ground); if (signs) { releaseAfterUpload(signs); scene.add(signs); } },
     () => {
-      heroes = idx.heroes?.length ? new HeroStreets(idx, ground, roads.lanes, streets) : null;
+      heroes = idx.heroes?.length ? new HeroStreets(idx, ground, roads.lanes, streets, furniture) : null;
       if (heroes) { releaseAfterUpload(heroes.group); scene.add(heroes.group); heroGroup = heroes.group; g.addStatic(heroes.collision); }
     },
     () => {
-      const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles, light, roads.lanes, ponds.ponds) : null;
+      const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles, light, roads.lanes, ponds.ponds, furniture) : null;
       if (parks) { releaseAfterUpload(parks.group); scene.add(parks.group); parkGroup = parks; g.addStatic(parks.collision); }
     },
-    () => { dressing = new Dressing(idx, roads.profiles, roads.lanes, facade, quality.tier, walks, ground.height); scene.add(dressing.group); g.addStatic(dressing.collision); },
+    () => { dressing = new Dressing(idx, roads.profiles, roads.lanes, facade, quality.tier, walks, ground.height, furniture); scene.add(dressing.group); g.addStatic(dressing.collision); },
     () => {
       life = new Life(idx, roads.profiles, facade, quality.tier, `${import.meta.env.BASE_URL}models/badem.glb`, walks, terrain.height, (x, z) => {
         const inBox = x >= idx.box.x0 && x <= idx.box.x1 && z >= idx.box.z0 && z <= idx.box.z1;

@@ -13,6 +13,7 @@ import { drawFlag, drawPlate } from "./hero";
 import { Quads, tex } from "./atlas";
 import { displayBase, Storefronts } from "./storefront";
 import { akmBuilding, almanCesmesi, atmPavilion, bigFlagpole, boothWithBed, cicekPasaji, maksem, cisternEntrance, galatasarayGate, ibrahimPasaPalace, republicMonument, stAntoine, taksimMosque, tramStop, tunaliHilmiStatue, tunelLattice, waterTower } from "./monuments";
+import type { Furniture } from "./furniture";
 import { bench, pathClearance } from "./bench";
 import { fountain, swanHouse } from "./pondDetails";
 
@@ -28,7 +29,7 @@ export class Parks {
   /** solid pieces (fence, kiosks, benches, statue, taxis) for Badem */
   readonly collision = new THREE.BufferGeometry();
 
-  constructor(idx: CityIndex, private t: Terrain, profiles: RoadProfile[], private light: GroundLight, private lanes: Lanes, private waters: Pond[]) {
+  constructor(idx: CityIndex, private t: Terrain, profiles: RoadProfile[], private light: GroundLight, private lanes: Lanes, private waters: Pond[], private furniture: Furniture) {
     const solid = new Builder({ col: false, wall: false, pat: false }) // (collision only: positions);
     for (const pk of idx.parks ?? []) this.build(pk, idx, profiles, solid);
     this.shopWalls.clear();
@@ -391,6 +392,10 @@ export class Parks {
           const kind = k % 7;
           const seat = kind === 0 || kind === 3 || kind === 5;
           if (!clear(x, z, dx, dz, seat ? 0.85 : 0)) continue;
+          if (!seat && kind !== 2 && kind !== 6) continue;
+          const fixture = seat ? "bench" : kind === 2 ? "bin" : "lamp";
+          if (!this.furniture.fits(fixture, x, z)) continue;
+          this.furniture.add(fixture, x, y, z, Math.atan2(fx, fz));
           if (seat) {
             // a bench: green slats on two cast-iron sides, facing the path
             solid.box(x, y + 0.45, z, dx, dz, 0.85, 0.04, 0.22, BENCH);
