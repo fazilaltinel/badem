@@ -106,11 +106,16 @@ export function buildTrees(proj: Projection, els: OsmElement[]): [number, number
 }
 
 /** Pedestrian crossings (footway=crossing ways), drawn as zebras where they cross a road. */
-export function buildCrossings(proj: Projection, els: OsmElement[], box?: Box): [number, number][][] {
+export function buildCrossings(proj: Projection, els: OsmElement[], box?: Box) {
   return els
     .filter((el) => el.type === "way" && el.tags?.footway === "crossing" && el.tags?.crossing !== "unmarked")
-    .flatMap((el) => (box ? clipLine(toLine(proj, el), box) : [toLine(proj, el)]))
-    .filter((l) => l.length >= 2);
+    .flatMap(el => {
+      const tags = el.tags!, line = toLine(proj, el);
+      return (box ? clipLine(line, box) : [line]).filter(l => l.length >= 2).map(points => ({
+        points, signal: tags.crossing === "traffic_signals" || tags["crossing:signals"] === "yes",
+        island: tags["crossing:island"] === "yes", unpainted: tags["crossing:markings"] === "no",
+      }));
+    });
 }
 
 /**

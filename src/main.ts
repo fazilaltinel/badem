@@ -319,9 +319,12 @@ async function main() {
   // Local regression view for approaches that are hard to locate on the map.
   const check = import.meta.env.DEV && DEBUG && QS.has("underpass")
     ? idx.underpasses?.[Number(QS.get("underpass"))] : undefined;
+  const signal = import.meta.env.DEV && DEBUG && QS.has("signal")
+    ? idx.signals?.[Number(QS.get("signal"))] : undefined;
   const glideTo = idx.hotspots.find((h) => h.id === "overview") ?? idx.hotspots[0];
   revealAt = new THREE.Vector3(glideTo.pos[0], 0, glideTo.pos[1]);
   if (check) revealAt.set(check.p[0]/10, 0, check.p[1]/10);
+  if (signal) revealAt.set(signal.x/10,0,signal.z/10);
   tiles.buildNear = revealAt;
   const tileFiles = tiles.load(revealAt, (f) => progress(0.1 + 0.4 * f));
 
@@ -444,6 +447,10 @@ async function main() {
     const yaw = Math.atan2(a-x,b-z);
     controls.target.set(x/10, terrain.height(x/10,z/10)-4, z/10);
     camera.position.copy(controls.target).add(new THREE.Vector3(-Math.sin(yaw)*43, 22, -Math.cos(yaw)*43));
+  } else if (signal) {
+    const {x,z} = revealAt;
+    controls.target.set(x,terrain.height(x,z)+1,z);
+    camera.position.copy(controls.target).add(new THREE.Vector3(10,14,15));
   } else goTo(0, true);
   minimap = new Minimap(idx);
   ready = true;
@@ -484,9 +491,17 @@ renderer.setAnimationLoop(() => {
   life?.update(dt, camera.position, game?.active ? game.position : null, quality.tier, camera, game?.riding);
   swans?.update(dt, clock.elapsedTime, game?.active ? game.position : null);
   auto?.update(dt);
-  play?.tick(dt, camera.position);
+  play?.tick(dt, camera.position, quality.tier.rLite);
   if (game?.active) game.update(dt);
   else {
+    if (import.meta.env.DEV && DEBUG && QS.has("rider") && play) {
+      const ride = play.rides.movers[Number(QS.get("rider"))];
+      if (ride) {
+        controls.minDistance = 3;
+        controls.target.copy(ride.position).y += 0.92;
+        camera.position.set(3.9,2.8,-2.7).applyMatrix4(ride.matrix);
+      }
+    }
     controls.update();
     keepAboveGround();
   }
@@ -511,7 +526,7 @@ renderer.setAnimationLoop(() => {
         tiles.revealed = true;
         laterFrom = performance.now() + 5500; // (after the glide: it stays smooth)
         later.unshift(() => void game?.prepare()); // physics and the cat, so a tap drops her at once
-        if (!(import.meta.env.DEV && DEBUG && QS.has("underpass"))) setTimeout(() => { if (!fly && !game?.active) goTo(idx.hotspots.findIndex((h) => h.id === "overview"), false, 4.5); }, 700); // glide down to the peninsula
+        if (!(import.meta.env.DEV && DEBUG && (QS.has("underpass") || QS.has("signal") || QS.has("rider")))) setTimeout(() => { if (!fly && !game?.active) goTo(idx.hotspots.findIndex((h) => h.id === "overview"), false, 4.5); }, 700); // glide down to the peninsula
       }
     } else {
       // the rest of the city fills in, nearest the glide's end first, with a little more time a frame

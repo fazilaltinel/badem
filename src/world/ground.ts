@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { Excavation } from "./excavation";
 import { buildPassage, connect, type Bore } from "./underpasses";
+import { corners, islands } from "./junctions";
 import { Lanes } from "./lanes";
 import { edge, fitLanes, sectionNormals } from "./sections";
 import { Pavements, pavementLift } from "./pavements";
@@ -233,8 +234,10 @@ function laneMarkings(b: Builder, prof: RoadProfile, sides: number[][]) {
 }
 
 /** Zebra crossings: bars parallel to the road, laid along each crossing footway. */
-function zebras(b: Builder, idx: CityIndex, t: Terrain) {
-  for (const line of idx.crossings ?? []) {
+function zebras(b: Builder, idx: CityIndex, t: Terrain, lanes: Lanes) {
+  const unpainted = new Set(idx.unpainted);
+  for (const [index,line] of (idx.crossings ?? []).entries()) {
+    if (unpainted.has(index)) continue;
     for (let i = 2; i < line.length; i += 2) {
       const ax = line[i - 2] / 10, az = line[i - 1] / 10, bx = line[i] / 10, bz = line[i + 1] / 10;
       const L = Math.hypot(bx - ax, bz - az);
@@ -242,6 +245,7 @@ function zebras(b: Builder, idx: CityIndex, t: Terrain) {
       const ux = (bx - ax) / L, uz = (bz - az) / L, vx = -uz, vz = ux;
       for (let d = 0.3; d < L - 0.3; d += 0.9) {
         const cx = ax + ux * (d + 0.25), cz = az + uz * (d + 0.25);
+        if (!lanes.contains(cx,cz,false,-0.2)) continue;
         const P = (su: number, sv: number): THREE.Vector3Tuple => {
           const x = cx + ux * su * 0.25 + vx * sv * 1.5, z = cz + uz * su * 0.25 + vz * sv * 1.5;
           return [x, t.height(x, z) + ROAD_LIFT[0] + 0.035, z];
@@ -271,11 +275,11 @@ export interface StreetCells {
  * markings, rails and kerbs, is laid cell by cell (CELL metres square) as the camera nears, nearest first,
  * a few milliseconds a frame; the first cells come before the city shows.
  */
-export function streetProfiles(idx: Pick<CityIndex, "roads" | "underpasses">, t: Terrain) {
+export function streetProfiles(idx: Pick<CityIndex, "roads" | "underpasses" | "crossings">, t: Terrain) {
   const profiles = idx.roads.map((r) => roadProfile(r, t));
   taperJoins(profiles);
   freeWidths(profiles);
-  clearOverlaps(profiles);
+  clearOverlaps(profiles,idx.crossings);
   blendLaneBands(profiles);
   idx.roads.forEach((r, i) => {
     if (!r.section) return;
@@ -338,6 +342,22 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: Pick<GroundLight, "
         b.paving(P(f0, c0), P(f0, c1), P(f1, c1), P(f1, c0), col, pave,
           start + f0 * segL, (c0 * 2 - 1) * hw, start + f1 * segL, (c1 * 2 - 1) * hw);
       }
+      // Preserve the smooth walking collider under the treads. Only
+      // mapped steps with a measurable rise get a stepped silhouette.
+      if (b && r.c === 4 && segL > 0.5 && Math.abs(yb-ya)>segL*0.1) {
+        const count = Math.min(Math.ceil(Math.abs(yb-ya)/0.15),Math.floor(segL/0.25));
+        const rise = Math.abs(yb-ya)/count;
+        for (let j=0;j<count;j++) {
+          const a = ya<yb ? j/count : 1-j/count, d = a+Math.sign(yb-ya)/count;
+          const left = P(a,0,0.012), right = P(a,1,0.012);
+          const lo = P(d,0,0.012), hi = P(d,1,0.012);
+          const u = P(a,0,rise+0.012), v = P(a,1,rise+0.012);
+          b.quad(left,right,v,u,KERB_COL);
+          b.quad(u,v,hi,lo,col);
+          b.tri(left,u,lo,KERB_COL);
+          b.tri(right,v,hi,KERB_COL);
+        }
+      }
       if (coll) for (let ic = 0; ic < nC; ic++) coll.quad(P(0, ic / nC), P(0, (ic + 1) / nC), P(1, (ic + 1) / nC), P(1, ic / nC), col);
       if (!r.b && coll) for (const s of [-1, 1]) {
         const RAMP = 0.8;
@@ -364,6 +384,23 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: Pick<GroundLight, "
       }
     }
     if (r.b) {
+      // Only standalone footbridges. A footway on a road bridge shares
+      // its deck, so edging both sides there would fence off the road.
+      if (r.f && segL>0.01) for (const side of [0,1]) {
+        const posts = Math.ceil(segL/1.8);
+        if (b) {
+          for (let j=0;j<posts;j++) {
+            const [x,y,z] = P(j/posts,side,0.515);
+            b.box(x,y,z,1,0,0.042,0.515,0.042,RAIL);
+          }
+          const w = 0.036/Math.max(0.5,hw*2);
+          for (const h of [0.53,1.03]) {
+            b.quad(P(0,side,h-0.04),P(1,side,h-0.04),P(1,side,h+0.04),P(0,side,h+0.04),RAIL);
+            b.quad(P(0,side-w,h+0.04),P(1,side-w,h+0.04),P(1,side+w,h+0.04),P(0,side+w,h+0.04),RAIL);
+          }
+        }
+        coll?.quad(P(0,side),P(1,side),P(1,side,1.06),P(0,side,1.06),RAIL);
+      }
       // one deck under the bridge's parallel ways (carriageways, tram, footways), so no water shows
       // between them; its fascia runs along the outside
       // (a little narrower where the bridge comes down to the street)
@@ -446,7 +483,8 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: Pick<GroundLight, "
   }
   // the zebra crossings, all at once (few)
   const zebra = new Builder({ wall: false, pat: false });
-  zebras(zebra, idx, t);
+  zebras(zebra, idx, t, lanes);
+  islands(idx, profiles, lanes, t, zebra);
   if (!zebra.empty) add(zebra.build({ wall: false, pat: false, normals: false }), paintMat);
   const pending = new Set([...cellStretches.keys(), ...cellRoads.keys()]);
   const centre = (k: string) => { const [i, j] = k.split("_").map(Number); return [(i + 0.5) * CELL, (j + 0.5) * CELL]; };
@@ -460,7 +498,7 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: Pick<GroundLight, "
     if (!b.empty) add(b.build({ wall: false, pat3: true, normals: false }), mat); // (the paving shader reads aPat.xyz only)
     if (!paint.empty) add(paint.build({ wall: false, pat: false, normals: false }), paintMat);
   };
-  const pavements = new Pavements(profiles, t, m, mat, sides, ROAD_LIFT);
+  const pavements = new Pavements(profiles, t, m, mat, sides, ROAD_LIFT, corners(profiles,lanes));
   const cells: StreetCells = {
     pavements,
     update(p, budgetMs) {
@@ -482,6 +520,7 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: Pick<GroundLight, "
     if (made) return made;
     const decks = new Builder({ col: false, wall: false, pat: false });
     for (let ri = 0; ri < idx.roads.length; ri++) for (let i = 1; i < profiles[ri].pts.length; i++) emit(ri, i, null, coll, decks);
+    islands(idx, profiles, lanes, t, coll);
     return (made = { cuts, bridges: solidGeometry(decks), collision: solidGeometry(coll), pavement: pavements.collision });
   };
   return { openings, cuts, mesh: m, profiles, lanes, solids, cells };
@@ -823,7 +862,7 @@ export function laneCount(p: RoadProfile): number {
  * ways neither paints over the other). The more important road keeps its lines through the junction,
  * and ways joined end to end (a long road mapped in short pieces) keep theirs continuous.
  */
-function clearOverlaps(profiles: RoadProfile[]) {
+function clearOverlaps(profiles: RoadProfile[], crossings: number[][] = []) {
   const motor = (p: RoadProfile) => p.c <= 2;
   const rank = (p: RoadProfile) => (2 - p.c) * 100 + p.hw; // class first, then width
   const CELL = 16, grid = new Map<string, [RoadProfile, number][]>();
@@ -836,6 +875,25 @@ function clearOverlaps(profiles: RoadProfile[]) {
         const l = grid.get(id);
         if (!l) grid.set(id, [[q, i]]); else if (l[l.length - 1][0] !== q || l[l.length - 1][1] !== i) l.push([q, i]);
       }
+    }
+  }
+  // Interrupt the divider on both approaches, including an oblique
+  // crossing where the centreline meets the zebra before the edge line.
+  for (const line of crossings) for (let k=2;k<line.length;k+=2) {
+    const x = line[k-2]/10, z = line[k-1]/10;
+    const dx = line[k]/10-x, dz = line[k+1]/10-z;
+    const n = Math.ceil(Math.hypot(dx,dz)/2);
+    for (let j=0;j<=n && n>0;j++) {
+      const u = x+dx*j/n, v = z+dz*j/n;
+      const a = Math.floor(u/CELL), b = Math.floor(v/CELL);
+      for (let m=a-1;m<=a+1;m++) for (let l=b-1;l<=b+1;l++)
+        for (const [p,i] of grid.get(`${m},${l}`) ?? []) {
+          if (p.bridge || p.c !== 0 || p.np[i]) continue;
+          const [X,Z] = p.pts[i], [X0,Z0] = p.pts[i-1];
+          const tx = X-X0, tz = Z-Z0, len = Math.hypot(tx,tz);
+          if (len && Math.abs((X-u)*tz-(Z-v)*tx) <= len*(p.hw+0.5) &&
+              Math.abs((X-u)*tx+(Z-v)*tz) <= len*4.8) p.np[i] = 1;
+        }
     }
   }
   for (const A of profiles) {

@@ -261,6 +261,7 @@ export const CAR_COLORS = ["#f2c400", "#f2c400", "#f2c400", "#e8e8e8", "#c9ccd0"
 const BUS_COLORS = ["#2f6fb5", "#c8302a", "#3b8c5a"].map(C); // İETT liveries (colour of the lower body)
 
 interface Car {
+  signal?: number;
   home: Street; route: Route; lane: number; s: number; speed: number; max: number; bus: boolean;
   color: THREE.Color; mv: Mover; body: Body; blocked: boolean; brake: boolean; roll: number; wait: number;
 }
@@ -269,7 +270,7 @@ export class Cars {
   readonly group = new THREE.Group();
   readonly movers: Mover[] = [];
   private cars: Car[] = [];
-  private network: Network;
+  readonly network: Network;
   private random = rnd(1923);
   private shadows: THREE.InstancedMesh;
   private bodies: THREE.InstancedMesh[];
@@ -384,13 +385,17 @@ export class Cars {
 
   private advance(c: Car, dt: number, cat: THREE.Vector3 | null) {
     const { body, route, bus } = c;
-    const remaining = route.path.length - c.s;
+    const remaining = route.path.length - c.s - (route.setback ?? 0);
     const turn = route.turn;
-    const yielding = turn && this.junctions.get(route.exit) !== c && c.s < turn.at;
+    // Leave the box clear until the whole vehicle fits on its outgoing lane.
+    let yielding = false;
+    if (turn && c.s < turn.at && turn.at-c.s < 20) {
+      yielding = this.junctions.get(route.exit) !== c;
+    }
     let target = c.max * (body.priority === 2 ? 9 : 5.5);
     if (turn) target = Math.min(target, Math.sqrt(turn.limit ** 2 + 6 * Math.max(0, turn.at - c.s)));
     else if (route.planned) target = Math.min(target, Math.sqrt(7 * Math.max(0, remaining - body.length - 0.5)));
-    if (yielding) target = Math.min(target, Math.sqrt(7 * Math.max(0, remaining - body.length - 7)));
+    if (yielding && turn) target = Math.min(target, Math.sqrt(7 * Math.max(0, turn.at - c.s - body.length - 0.5)));
     this.d.set(body.dx, 0, body.dz);
     const blocked = inTheWay(c.mv.position, this.d, cat, body.length + 3 + c.speed * 1.25, body.width + 0.55);
     if (blocked && !c.blocked && this.random() < 0.6) this.sound?.("beep", c.mv.position);
@@ -399,6 +404,7 @@ export class Cars {
     // A straight-line prediction can see a parked car beyond a tight bend.
     // Inch along the actual curve, still testing the full footprint below.
     if (!blocked && !yielding && c.wait > 2 && (turn || remaining > body.length + 1)) target = Math.max(target, 0.45);
+    target = Math.min(target, c.signal ?? Infinity);
     c.brake = target < c.speed - 0.2 || target < 0.2;
     const speed = c.speed + THREE.MathUtils.clamp(target - c.speed, -(blocked ? 9 : 5) * dt, (bus ? 1.55 : 2.6) * dt);
     const distance = speed * dt;
@@ -441,9 +447,17 @@ export class Cars {
     for (const c of this.cars) {
       const { route, s } = c;
       const left = route.path.length - s;
-      if (left > 25 || camera.distanceToSquared(c.mv.position) > (range + 45) ** 2) continue;
+      if (camera.distanceToSquared(c.mv.position) > (range + 45) ** 2) continue;
+      c.signal = this.space.signals?.car(route,s,c.body.length,c.speed,Infinity);
+      if (left > 25) continue;
       if (!route.planned) this.network.plan(route, c.lane, c.bus, this.random);
-      if (!route.turn) continue;
+      if (!route.turn || (c.signal ?? Infinity) < Infinity) continue;
+      // A blocked exit must not reserve the junction against another approach.
+      const turn = route.turn;
+      if (s < turn.at) {
+        turn.next.path.sample(turn.resume + c.body.length + 0.8, this.p, this.d);
+        if (!this.clear(c.body, 0.5)) continue;
+      }
       const first = this.junctions.get(route.exit);
       if (!first || left < first.route.path.length - first.s) this.junctions.set(route.exit, c);
     }
@@ -454,7 +468,7 @@ export class Cars {
       if (d2 > (range + 45) ** 2) continue;
       if (dt > 0) {
         this.advance(c, Math.min(dt, 0.1), c.mv === riding ? null : badem);
-        if (c.mv !== riding && (c.wait > 8 || c.mv.position.distanceToSquared(camera) > (range + 45) ** 2)) {
+        if (c.mv !== riding && ((c.wait > 8 && !Number.isFinite(c.signal)) || c.mv.position.distanceToSquared(camera) > (range + 45) ** 2)) {
           this.recycle(c, camera, badem, view);
           d2 = camera.distanceToSquared(c.mv.position);
         }

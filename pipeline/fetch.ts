@@ -22,6 +22,7 @@ const QUERIES: Record<string, (bb: string) => string> = {
     relation["building"]["type"="multipolygon"](${bb});
     way["building:part"](${bb});
     way["man_made"~"tower|minaret"](${bb});`,
+  signals: (bb) => `node["highway"="traffic_signals"](${bb});`,
   streets: (bb) => `
     way["highway"](${bb});
     way["railway"~"^(tram|rail|light_rail|narrow_gauge|platform)$"](${bb});

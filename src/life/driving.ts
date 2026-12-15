@@ -26,6 +26,8 @@ export interface Route {
   exit: string;
   turn?: { path: Path; at: number; next: Route; resume: number; limit: number };
   planned: boolean;
+  setback?: number; // distance to the edge of a crossing road at a dead end
+  kerb?: number; // two-wheelers keep a narrow margin inside the fitted edge
 }
 
 export class Network {
@@ -106,22 +108,23 @@ export class Network {
     }
   }
 
-  route(street: Street, forward: boolean, choice: number, bus: boolean): Route {
+  route(street: Street, forward: boolean, choice: number, bus: boolean, kerb?: number): Route {
     const { road, start, end, lanes, paths } = street;
     const mid = Math.round(lanes / 2);
     const first = road.oneway || !forward ? 0 : mid;
     const last = road.oneway ? lanes - Number(!!road.park && lanes > 1) : forward ? lanes : mid;
     const lane = lanes === 1 ? 0 : first + choice % Math.max(1, last - first);
-    const key = (lane * 2 + 1 + Number(bus)) * (forward ? 1 : -1);
+    const key = (kerb ? 100 + kerb : lane * 2 + 1 + Number(bus)) * (forward ? 1 : -1);
     let path = paths.get(key);
     if (!path) {
       const normals = sectionNormals(road), pts: THREE.Vector3[] = [];
       for (let i = start; i <= end; i++) {
         const [x, z] = road.pts[i], lo = road.plo[i], hi = road.phi[i];
-        const room = bus ? 1.36 : 1.04;
+        const room = kerb ?? (bus ? 1.36 : 1.04);
         let d = lo + (hi - lo) * (lane + 0.5) / lanes;
         if (road.oneway && lanes === 1 && road.c === ROAD.street && road.hw >= 2.2)
           d += THREE.MathUtils.clamp((hi - lo - 2.2) / 2, 0, 1.1);
+        if (kerb) d = forward ? hi - kerb : lo + kerb;
         d = hi - lo < 2 * room ? (hi + lo) / 2 : THREE.MathUtils.clamp(d, lo + room, hi - room);
         const px = x + normals[i][0] * d, pz = z + normals[i][1] * d;
         const inside = road.below && i > road.below[0] && i < road.below[1];
@@ -131,20 +134,20 @@ export class Network {
       path = new Path(forward ? pts : pts.reverse());
       paths.set(key, path);
     }
-    return { street, path, exit: forward ? street.b : street.a, planned: false };
+    return { street, path, kerb, exit: forward ? street.b : street.a, planned: false };
   }
 
   // Connect the two offset lanes before the front reaches the junction.
   // Arc length along the curve keeps the vehicle moving at its actual speed.
-  plan(route: Route, choice: number, bus: boolean, random: () => number) {
+  plan(route: Route, choice: number, bus: boolean, random: () => number, allow?: (p: RoadProfile) => boolean) {
     route.planned = true;
     const { street, exit, path } = route;
-    const options = (this.nodes.get(exit) ?? []).filter(s => s.road !== street.road && (!bus || s.bus));
+    const options = (this.nodes.get(exit) ?? []).filter(s => s.road !== street.road && (!bus || s.bus) && (!allow || allow(s.road)));
     const u = new THREE.Vector3(), v = new THREE.Vector3();
     const a = new THREE.Vector3(), b = new THREE.Vector3();
     while (options.length) {
       const s = options.splice(Math.floor(random() * options.length), 1)[0];
-      const next = this.route(s, s.a === exit, choice, bus);
+      const next = this.route(s, s.a === exit, choice, bus, route.kerb);
       // A wide arc can clip the inside kerb of a narrow junction. Try a later
       // turn before ruling it out. The lane grid is shared with pedestrians.
       for (const trim of bus ? [9, 6] : [5, 3, 2]) {
@@ -164,6 +167,21 @@ export class Network {
         return;
       }
     }
+    // A rider may reach a boulevard it cannot join. The mapped end is in
+    // the middle of the boulevard, so stop short of its nearest edge.
+    path.sample(path.length,a,u);
+    let setback = 0;
+    for (const next of this.nodes.get(exit) ?? []) {
+      if (next.road === street.road) continue;
+      const i = next.a === exit ? next.start : next.end;
+      const j = i === next.start ? i+1 : i-1;
+      const p = next.road;
+      if (Math.abs(p.ys[i]-a.y)>2) continue;
+      const dx = p.pts[j][0]-p.pts[i][0], dz = p.pts[j][1]-p.pts[i][1];
+      const sine = Math.abs(dx*u.z-dz*u.x)/(Math.hypot(dx,dz) || 1);
+      if (sine>0.4) setback = Math.max(setback,Math.max(-p.plo[i],p.phi[i])/sine);
+    }
+    route.setback = Math.min(setback,path.length*0.55);
   }
 }
 

@@ -7,8 +7,8 @@ between districts. Keep the interface quiet and follow [İznik](DESIGN.md).
 ## Current work
 
 **Phase 6, roads, infrastructure and mobility**, is approved for both cities. Work on
-`codex/phase-6-mobility` from Phase 5 at `57afc23`. Start with 6A and test each
-checkpoint before building on it. Keep the four checkpoints together on this branch.
+`codex/phase-6-mobility` from Phase 5 at `57afc23`. 6B, 6C and 6D are implemented. The next work is the remaining 6A coverage.
+Test each checkpoint before building on it. Keep the four checkpoints together on this branch.
 
 Phase 5 combines the original Phases 5, 6 and 7 on `codex/phase-5-street-life` for
 İstanbul and Ankara. It builds on Phase 4 at `488bcd8` on `codex/phase-4-trees-parks`,
@@ -47,6 +47,41 @@ and animated parts by distance and tier. Compare phone and desktop views, triang
 draw counts, file sizes and frame times. Check the low tier and record device limits.
 Keep map rebuilds and their generated data in the same checkpoint.
 
+### 6B–6D implementation and checks
+
+- **6B** fills ribbon gaps, rounds eligible junction corners in the streamed pavement
+  and physics meshes, and keeps divider paint out of crossings. Raised edges follow
+  mapped roundabouts and safe gaps at tagged refuge islands. Standalone footbridges
+  have railings. Mapped stairs with sufficient rise have treads above a smooth collider.
+  Vehicles check exit space before turning and stop short of a crossing road when
+  they cannot continue. Drainage, reflectors and additional barriers still need
+  verified locations. Do not scatter these along every road.
+- **6C** imports OSM signal nodes and crossing attributes. Ankara has 347 mapped
+  nodes and İstanbul 255. A node can serve several approaches. The simulation
+  infers right-side kerb positions and stop lines from road geometry, and skips
+  unsafe sites. The test scene places 448 and 221 vehicle heads respectively,
+  with 117 and 46 controlled crossings. These are simulated junction groups,
+  timings and placements. The city indexes do not contain surveyed pole positions
+  or actual signal schedules. Three instanced draws cover visible signals.
+- **6D** shares pedestrian models, routes, signal timing and vehicle footprints.
+  Couriers and scooters use a base fleet of 105 plus 50 trips weighted toward
+  destinations. In the high-density test fixture, starting positions within 300 m
+  of a destination increased from 28 to 65 in Ankara and from 29 to 76 in İstanbul.
+  Across the twelve 90-second runs, 31 distinct rider encounters within 120 m
+  included 14 from the base fleet, counted once per run. This varies by location.
+  Akay had no riders in range. Check rider trips there with the next 6A work.
+  Low uses two distant batches beyond 38 m and drops riders past 125 m.
+- The mixed traffic check sampled 180,885 car and bus poses and 25,360 rider poses
+  with no detected overlaps or off-road centres. Recheck with the command below
+  after updates. These are sampled positions, not full city coverage.
+- Local checks use `/ankara?debug&signal=330` and `/istanbul?debug&signal=180`.
+  Add `&rider=1` or `&rider=60` to follow a scooter or courier in the dev build.
+  On Low at 390 × 844, the settled İstanbul crossing showed 88 calls, 0.41 million
+  triangles and 56–60 fps (about 17–18 ms per frame) in a desktop browser.
+  A more demanding Ankara rider view showed 19 fps on Medium at phone size
+  during a viewport change. Loading and abrupt camera moves still cause stalls.
+  Verify on physical phones.
+
 ### 6A underpass coverage
 
 Use `/ankara?debug&underpass=1` or `/istanbul?debug&underpass=5` on the dev server.
@@ -73,17 +108,21 @@ Warm ceiling strips use vertex colours. There are no extra light sources.
 - `tests/underpasses.test.ts` checks 13,879 lane positions, both spawn levels,
   controller travel, through trips and bus exits. A rider blocks a queue of a bus
   and two cars at each exit. With the rider moved overhead, the slowest queue
-  cleared the ramp in 17.9 s in Ankara and 20.3 s in İstanbul without recycling.
+  cleared the ramp in 18.8 s in Ankara and 20.3 s in İstanbul without recycling.
 - Run `TRAFFIC_REPORT=1 node --import tsx/esm --test tests/traffic.test.ts`
   for 90 seconds of simulated traffic per site and density. Both densities at
-  Akay and Taksim showed no overlaps or off-road centres. Across 13,693 ramp
+  Akay and Taksim showed no overlaps or off-road centres. Across 12,774 ramp
   and tunnel samples there, the longest continuous stop was 0.2 s.
 - The 10 Ankara routes use five passage meshes (13,914 triangles). The six İstanbul
   routes use three (8,352 triangles). Terrain cuts add 2,231 and 928 net triangles
   respectively. The two indexes grew by 659 bytes combined since the pilot.
   The desktop browser showed about 60 fps on Low at 390 × 844 inside Taksim
   (134 calls, 0.82 million triangles). Confirm on a physical phone.
-- Continue 6A with the remaining Akay forks, service connections and rider journeys.
+- After 6D, return to 6A and start with both dead ends at Kuğulu Park. Trace
+  Atatürk Bulvarı and Cinnah Caddesi, including way 9861325 tagged layer -1
+  without a tunnel tag. Audit all remaining portals, connect verified routes,
+  prevent traffic entering unresolved ends and test each entrance and exit.
+  Include the remaining Akay forks, service connections and rider journeys.
   Review obstructions at Gençlik Caddesi and İstanbul Caddesi in Ankara. Coastal
   roads in İstanbul also need below-sea-level handling. The 88 Ankara and 62 İstanbul
   fallback portal records can include duplicates. Keep uncertain links closed.

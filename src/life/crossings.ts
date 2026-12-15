@@ -7,6 +7,7 @@ import { Body, RoadSpace } from "./roadSpace";
 import type { WalkSpace } from "./walks";
 
 interface Crossing {
+  line: number[];
   path: Path; strips: Body[]; s: number; dir: number; wait: number;
   phase: number; looking: number; pace: number; yaw: number;
 }
@@ -57,7 +58,7 @@ export class Crossings {
         b.dx = this.d.x; b.dz = this.d.z; b.priority = 3;
         strips.push(b);
       }
-      this.paths.push({ path, strips, s: 0, dir: 1, wait: 1 + this.random() * 13, phase: 0,
+      this.paths.push({ line, path, strips, s: 0, dir: 1, wait: 1 + this.random() * 13, phase: 0,
         looking: 0, pace: 1.1 + this.random() * 0.4, yaw: 0 });
     }
   }
@@ -73,7 +74,9 @@ export class Crossings {
         return;
       }
       if (w.wait > 0 && (w.wait -= dt) <= 0) {
-        if (strips.some(b => !this.traffic.free(b, b.x, b.y, b.z, Math.atan2(b.dx, b.dz), 2))) w.wait = 0.6;
+        const signals = this.traffic.signals;
+        if (signals && !signals.canWalk(w.line,path.length/w.pace)) w.wait = 0.35;
+        else if (strips.some(b => !this.traffic.free(b, b.x, b.y, b.z, Math.atan2(b.dx, b.dz), 2))) w.wait = 0.6;
         else for (const b of strips) this.traffic.place(b, b.x, b.y, b.z, Math.atan2(b.dx, b.dz));
       }
       const step = dt * w.pace;

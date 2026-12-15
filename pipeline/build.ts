@@ -1124,7 +1124,31 @@ for (const [k, bs] of tiles) {
   writeFileSync(`${out}/tiles/${k}.bin`, Buffer.from(packTile(bs, i * TILE, j * TILE).buffer));
   tileList.push(k);
 }
+const crossings = buildCrossings(proj, osm.streets, inner);
+const circles = new Set(osm.streets.filter(e => e.tags?.junction === "roundabout").map(e => e.id));
+const signalNodes = new Set(osm.signals.map(n => n.id));
+const controlledWays = new Map<number,number[]>();
+for (const way of osm.streets) {
+  const ids = way.nodes?.filter(id => signalNodes.has(id));
+  if (ids?.length) controlledWays.set(way.id, ids);
+}
+const approaches = new Map<number,number[]>();
+roads.forEach((r,i) => {
+  if (!r.osmId || r.c > 1 || r.bridge) return;
+  for (const id of controlledWays.get(r.osmId) ?? []) {
+    const list = approaches.get(id) ?? [];
+    list.push(i);
+    approaches.set(id,list);
+  }
+});
+const signals = osm.signals.map(n => {
+  const [x,z] = project(proj,n.lat!,n.lon!);
+  const direction = n.tags?.["traffic_signals:direction"] ?? n.tags?.direction;
+  return { x: dm(x), z: dm(z), roads: approaches.get(n.id) ?? [],
+    dir: direction === "forward" ? 1 : direction === "backward" ? -1 : 0 };
+});
 const index = {
+  signals,
   city: city.id,
   name: city.name,
   proj,
@@ -1142,7 +1166,11 @@ const index = {
     ...(clearY.has(r) ? { q: clearY.get(r)!.map(dm), ...(footbridges.has(r) ? { f: 1 } : {}) } : {}),
     ...(ramps.has(r) ? { ra: [dm(ramps.get(r)!.a), dm(ramps.get(r)!.b), dm(ramps.get(r)!.span)] as [number, number, number] } : {}),
   })),
-  crossings: buildCrossings(proj, osm.streets, inner).map((l) => l.flatMap(([x, z]) => [dm(x), dm(z)])),
+  roundabouts: roads.flatMap((r,i) => r.osmId && circles.has(r.osmId) ? [i] : []),
+  signalCrossings: crossings.flatMap((c,i) => c.signal ? [i] : []),
+  refuges: crossings.flatMap((c,i) => c.island ? [i] : []),
+  unpainted: crossings.flatMap((c,i) => c.unpainted ? [i] : []),
+  crossings: crossings.map(({points}) => points.flatMap(([x, z]) => [dm(x), dm(z)])),
   bazaar: { streets: bazaarStreets },
   ponds,
   signs,

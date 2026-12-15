@@ -14,6 +14,7 @@ import { Crossings } from "./crossings";
 import type { Furniture } from "../world/furniture";
 import { People } from "./people";
 import { audio } from "../audio/audio";
+import { Signals } from "./signals";
 import { RoadSpace } from "./roadSpace";
 import { Cars, Trams } from "./traffic";
 
@@ -35,6 +36,10 @@ export class Life {
     this.ferries = new Ferries(idx, material, isLand);
     const sound = (name: "tram" | "beep", at: THREE.Vector3) => audio.play(name, at);
     this.trams = new Trams(profiles, material, traffic, sound);
+    if (traffic.lanes) {
+      traffic.signals = new Signals(idx, profiles, traffic.lanes, ground ?? terrain, occupied);
+      this.group.add(traffic.signals.group);
+    }
     this.cars = new Cars(profiles, k, idx.hotspots.slice(1).map((h) => h.pos), terrain, traffic, sound);
     // people as the streets hold them: about 30 per km of footway and street (× k), weighted to the sights
     let walkKm = 0;
@@ -72,6 +77,7 @@ export class Life {
     this.t += dt;
     this.ferries.update(dt, this.t);
     this.trams.update(dt, badem, riding);
+    this.traffic.signals?.update(dt,camera,Math.min(tier.rLite*0.5,320));
     this.cars.update(dt, badem, camera, Math.min(1050, tier.rLite), view, riding);
     this.people.update(dt, camera, badem);
     this.gulls.update(dt, this.t, badem ?? camera);

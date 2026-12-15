@@ -31,6 +31,11 @@ export interface CityIndex {
   /** k: 1 on a hero street whose right-hand lane is for parking; h: 1 on any hero street */
   roads: { c: number; w: number; b: number; l: number; o?: number; n?: number; k?: number; h?: number; y?: number[]; q?: number[]; f?: number; ra?: [number, number, number]; p: number[]; section?: string }[];
   crossings?: number[][];
+  roundabouts?: number[]; // road indices
+  signals?: { x: number; z: number; roads: number[]; dir: number }[]; // dm, direction along the way
+  signalCrossings?: number[]; // indices into crossings, as are refuges and unpainted
+  refuges?: number[];
+  unpainted?: number[];
   /** Passenger platform points, x and z in decimetres. */
   busStops?: number[][];
   /** tunnel mouths: x, z (dm), direction into the tunnel ×100, width (dm) */

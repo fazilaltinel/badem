@@ -8,7 +8,7 @@ import { batch, shade, upload } from "../world/instances";
 
 const C = (hex: string) => new THREE.Color(hex);
 const palette = (s: string) => s.split(" ").map(h => C("#" + h));
-const tops = palette("455870 476965 c47a43 984543 445362 d3b592 5b4844 777850 3c4750 aba599 834b60 455f83 d0c5aa");
+export const tops = palette("455870 476965 c47a43 984543 445362 d3b592 5b4844 777850 3c4750 aba599 834b60 455f83 d0c5aa");
 const skin = palette("dfad89 c88e6e e8bb99 ad7659 d69f7a");
 const trousers = palette("30435a 34353a 4a5260 6c5746 556681 424943");
 const white = C("#ffffff"), seam = C("#bbbbbb"), ink = C("#30282b"), ivory = C("#eee3cc");
@@ -17,7 +17,7 @@ const ball = new THREE.IcosahedronGeometry(1, 0);
 
 // Horizontal rings, from the hem up. Offset the centres for the toe of a shoe or the curve of a chin.
 type Ring = [y: number, width: number, depth: number, z?: number];
-function form(b: Builder, color: THREE.Color, rings: Ring[], n = 8) {
+export function form(b: Builder, color: THREE.Color, rings: Ring[], n = 8) {
   const row = rings.map(([y, w, d, z = 0]) => Array.from({ length: n }, (_, i): V3 => {
     const a = (i + 0.5) * Math.PI * 2 / n;
     return [w * Math.sin(a), y, z + d * Math.cos(a)];
@@ -36,7 +36,7 @@ function form(b: Builder, color: THREE.Color, rings: Ring[], n = 8) {
   }
 }
 
-function coat(style: number) {
+export function coat(style: number) {
   const b = make();
   const hem = style === 1 ? -0.14 : -0.035;
   form(b, white, [[hem, 0.214, 0.147], [0.15, 0.19, 0.132], [0.44, 0.232, 0.146], [0.505, 0.165, 0.105]]);
@@ -65,7 +65,7 @@ function coat(style: number) {
   return b.build();
 }
 
-function head(style: number) {
+export function head(style: number, helmet = false) {
   const b = make();
   const hair = palette("392b27 643b29 271e22 402b28 a29583")[style];
   form(b, white, [[-0.186, 0.073, 0.079], [-0.049, 0.073, 0.079]], 6);
@@ -76,6 +76,10 @@ function head(style: number) {
     b.box(s * 0.05, 0.046, 0.135, 1, 0, 0.022, 0.005, 0.004, hair);
   }
   b.add(ball, place(0, -0.014, 0.136, 0.019, 0.022, 0.022), seam);
+  if (helmet) {
+    form(b, hair, [[-0.061,0.125,0.089,-0.062],[0.058,0.146,0.128,-0.02]]);
+    return b.build();
+  }
   form(b, hair, [[-0.061, 0.125, 0.089, -0.062], [0.071, 0.153, 0.15, -0.012], [0.145, 0.13, 0.143], [0.186, 0.069, 0.089]]);
   if (style === 1) {
     b.add(ball, place(0, 0.137, -0.135, 0.098, 0.098, 0.104), hair);
@@ -98,7 +102,7 @@ function limb(width: number) {
   form(b, white, [[-1.016, width * 0.78, width * 0.8], [-0.24, width, width], [0.022, width * 0.83, width * 0.83]], 6);
   return b.build();
 }
-function shoe() {
+export function shoe() {
   const b = make();
   form(b, ivory, [[0, 0.083, 0.15, 0.056], [0.029, 0.087, 0.153, 0.056]]);
   form(b, ink, [[0.029, 0.086, 0.152, 0.056], [0.07, 0.082, 0.144, 0.05], [0.117, 0.073, 0.082]]);

@@ -4,6 +4,7 @@ import * as THREE from "three";
 import type { Terrain } from "./data";
 import { Builder, releaseAfterUpload, type V3 } from "./geom";
 import type { RoadProfile } from "./ground";
+import { layCorner, type Corner } from "./junctions";
 import { edge, kerb, walkWidth } from "./sections";
 
 export const STREET_PATCH = 250;
@@ -23,13 +24,21 @@ export function pavementLift(p: RoadProfile, i: number, side: number, u: number,
 
 export class Pavements {
   private patches = new Map<number, number[]>();
+  private corners = new Map<number, Corner[]>();
   private visible = new Map<number, THREE.Mesh>();
   private queue: number[] = [];
   private last = new THREE.Vector3(Infinity, 0, 0);
   private radius = -1;
 
   constructor(private profiles: RoadProfile[], private terrain: Terrain, private group: THREE.Group,
-    private material: THREE.Material, private sides: (ri: number) => number[][], private lifts: number[]) {
+    private material: THREE.Material, private sides: (ri: number) => number[][], private lifts: number[], corners: Corner[] = []) {
+    for (const c of corners) {
+      const k = id(Math.floor(c.x/STREET_PATCH),Math.floor(c.z/STREET_PATCH));
+      if (!this.patches.has(k)) this.patches.set(k,[]);
+      const list = this.corners.get(k) ?? [];
+      list.push(c);
+      this.corners.set(k,list);
+    }
     profiles.forEach((p, r) => {
       if (!p.section) return;
       for (let i = 1; i < p.pts.length; i++) {
@@ -44,6 +53,7 @@ export class Pavements {
 
   private build(k: number, draw: boolean) {
     const b = new Builder({ col: draw, wall: false, pat: draw });
+    for (const c of this.corners.get(k) ?? []) layCorner(c, this.terrain, b, draw);
     const items = this.patches.get(k) ?? [];
     for (let j = 0; j < items.length; j += 2) {
       const r = items[j], i = items[j + 1], p = this.profiles[r], normals = this.sides(r);

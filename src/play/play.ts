@@ -86,7 +86,7 @@ export class Play {
     // toys about the city, and scooters and couriers to ride
     this.toys = new Toys(idx, profiles, game, life.people.fishermen.map((f) => f.pos.clone()));
     const calm = idx.hotspots.filter((h) => h.calm);
-    this.rides = new Rides(profiles, idx.hotspots.slice(1).map((h) => h.pos), game, density, (x, z) => calm.some((h) => Math.hypot(h.pos[0] - x, h.pos[1] - z) < h.calm!), life.traffic);
+    this.rides = new Rides(life.cars.network, idx.hotspots.slice(1).map((h) => h.pos), game, density, (x, z) => calm.some((h) => Math.hypot(h.pos[0] - x, h.pos[1] - z) < h.calm!), life.traffic);
     // people stop to stroke her when she sits, lies down or meows by them (not at the solemn places)
     this.petting = new Petting(game, life.people, (x, z) => calm.some((h) => Math.hypot(h.pos[0] - x, h.pos[1] - z) < h.calm!));
     this.group.add(this.toys.group, this.rides.group, this.petting.group);
@@ -125,7 +125,7 @@ export class Play {
   }
 
   /** Before the game moves her (the rides she may be sitting on move first). */
-  tick(dt: number, view?: THREE.Vector3) { this.rides.tick(dt, view); }
+  tick(dt: number, view: THREE.Vector3, range: number) { this.rides.tick(dt, view, range); }
 
   update(dt: number, t: number) {
     const g = this.game, playing = g.active;

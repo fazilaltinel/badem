@@ -1,17 +1,22 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Matrix4, MeshLambertMaterial, PerspectiveCamera, Vector3 } from "three";
+import { Group, InstancedMesh, Matrix4, MeshLambertMaterial, PerspectiveCamera, Vector3 } from "three";
 import { OBB } from "three/addons/math/OBB.js";
 import type { Tier } from "../src/engine/quality";
+import { signalPhase, Signals } from "../src/life/signals";
 import { Crossings } from "../src/life/crossings";
 import { Dressing } from "../src/life/dressing";
 import { Network, routePose } from "../src/life/driving";
+import { RideModels } from "../src/life/twoWheelers";
+import { Riders } from "../src/life/riders";
 import { Body, RoadSpace } from "../src/life/roadSpace";
 import { Cars, Trams } from "../src/life/traffic";
 import { WalkSpace } from "../src/life/walks";
 import { parseTile, terrainOf, type CityIndex } from "../src/world/data";
 import { streetProfiles, surfaceHeight } from "../src/world/ground";
+import { Builder } from "../src/world/geom";
+import { corners, layCorner } from "../src/world/junctions";
 import { Lanes } from "../src/world/lanes";
 import { Streets } from "../src/world/streets";
 
@@ -19,6 +24,55 @@ const flat = terrainOf({ x0: 0, z0: 0, cell: 10, w: 2, h: 2 }, new Float32Array(
 const road = (p: number[], c = 1) => streetProfiles({
   roads: [{ p, c, o: 1, n: 1, w: 40, l: 0 }] as CityIndex["roads"],
 }, flat)[0];
+
+test("crossing paint interrupts lane lines, and elevated roads add no surface kerbs", () => {
+  const profiles = streetProfiles({
+    roads:[{p:[0,-600,0,600],c:0,o:1,n:2,w:80,l:0}] as CityIndex["roads"],
+    crossings:[[-60,-20,60,20]],
+  },flat);
+  assert.ok(profiles[0].np.some(Boolean));
+  assert.ok(!profiles[0].np[0]);
+  const fork = [road([0,-600,0,0]),road([0,0,0,600]),road([0,0,600,0])];
+  for (const p of fork) p.section = new Uint8Array(p.pts.length*4).fill(20);
+  const arcs = corners(fork,new Lanes(fork));
+  assert.ok(arcs.some(a=>a.kerb && a.arc.length===5));
+  assert.ok(fork[1].np[0]);
+  for (const draw of [true,false]) {
+    const b = new Builder({col:draw,wall:false,pat:false});
+    for (const arc of arcs) layCorner(arc,flat,b,draw);
+    assert.ok(b.triangles>0);
+    assert.ok(b.build().attributes.position.array.every(Number.isFinite));
+  }
+  fork[2].bridge = true;
+  assert.ok(!corners(fork,new Lanes(fork)).some(a=>a.kerb));
+});
+
+test("opposing signal groups clear before a new green or a pedestrian phase", () => {
+  for (let t = 0; t < 188; t += 0.25) {
+    const a = signalPhase(t,0,true,true), b = signalPhase(t,1,true,true);
+    assert.ok(!a.light || !b.light);
+    if (a.walkLeft > 0) assert.equal(a.light + b.light,0);
+  }
+  assert.equal(signalPhase(25,0,true,true).light,1);
+  assert.equal(signalPhase(28,0,true,true).light,0);
+  assert.equal(signalPhase(30,1,true,true).light,2);
+  assert.equal(signalPhase(94,0,true,true).light,2);
+});
+
+test("a mapped approach brakes before the line, then releases without blocking the other direction", () => {
+  const p = road([0,-400,0,0]);
+  const idx = { signals: [{ x:0,z:0,dir:1,roads:[0] }] } as CityIndex;
+  const signals = new Signals(idx,[p],new Lanes([p]),()=>0);
+  const view = new Vector3();
+  signals.update(29,view,100);
+  assert.equal(signals.limit(p,31,1,2,0,8),0);
+  assert.equal(signals.limit(p,31,-1,2,0,8),8);
+  signals.update(1,view,100);
+  assert.equal(signals.limit(p,31,1,2,0,8),8);
+  assert.equal(signals.group.children.length,3);
+  signals.update(1,new Vector3(500,0,0),100);
+  assert.ok(signals.group.children.every(m => !m.visible));
+});
 
 test("crossing priority, following distance, bridges and vacated grid cells", () => {
   const space = new RoadSpace();
@@ -37,6 +91,51 @@ test("crossing priority, following distance, bridges and vacated grid cells", ()
   assert.equal(space.limit(car, 8), 8);
   const rider = new Body("ride", 0.4, 1.2);
   assert.equal(space.free(rider, 29, 0, 5, Math.PI / 2), false);
+});
+
+test("rider batches scale with parts, then switch to two distant silhouettes", () => {
+  const group = new Group(), models = new RideModels(group,30,new MeshLambertMaterial());
+  const draw = (far: boolean) => {
+    models.begin();
+    for (let i=0;i<30;i++) models.draw(i%2 ? "moto" : "scooter",i,new Matrix4(),far,i,0.2,0.1,i%3===0,true,1);
+    models.end();
+    const visible = group.children.filter(m=>m.visible) as InstancedMesh[];
+    for (const mesh of visible) {
+      assert.ok(mesh.count<=mesh.instanceMatrix.count);
+      assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
+    }
+    return visible.length;
+  };
+  assert.ok(draw(false)<=10);
+  assert.equal(draw(true),2);
+  models.begin(); models.end();
+  assert.ok(group.children.every(m=>!m.visible));
+});
+
+test("riders use connected lanes and skip quiet roads", () => {
+  const streets = [road([0,0,0,900]),road([0,900,0,1800]),road([0,1800,0,2700])];
+  const space = new RoadSpace();
+  const network = new Network(streets);
+  const riders = new Riders(network,space,[],(_,z)=>z>190,0.0095);
+  const r = riders.rides[0];
+  r.route = network.route(network.streets[0],true,0,false,0.62);
+  r.s = r.route.path.length-14;
+  const camera = new Vector3(0,0,90);
+  for (let i=0;i<400;i++) riders.step(r,0.1,camera,null,false,()=>{});
+  assert.equal(r.route.street.road,streets[1]);
+  assert.ok(r.pos.z>165 && r.pos.z<180);
+  assert.ok(!r.route.turn);
+});
+
+test("a scooter ending at a boulevard waits outside the through lanes", () => {
+  const side = road([0,-900,0,0]), main = road([-900,0,0,0,900,0],0);
+  main.plo.fill(-6); main.phi.fill(6);
+  const network = new Network([side,main]);
+  const fleet = new Riders(network,new RoadSpace(),[],()=>false,0.0095);
+  const r = fleet.rides[0], camera = new Vector3();
+  for (let i=0;i<300;i++) fleet.step(r,0.1,camera,null,false,()=>{});
+  assert.ok(r.pos.z+r.body.length<-6);
+  assert.equal(r.speed,0);
 });
 
 test("a one-way side road can turn into the middle of a through street", () => {
@@ -84,6 +183,25 @@ test("a tight corner stays on the road without losing the onward route", () => {
     routePose(route, route.turn.at + s, false, p, d);
     assert.ok(lanes.contains(p.x, p.z, false));
   }
+});
+
+test("the car waits outside a turn until the downstream footprint is available", () => {
+  const streets = [road([0,-2000,0,0]),road([0,0,2000,0])];
+  const cars = new Cars(streets,1), c = cars["cars"][0];
+  c.route = cars.network.route(cars.network.streets[0],true,0,false);
+  c.s = c.route.path.length-18;
+  routePose(c.route,c.s,false,cars["p"],cars["d"]);
+  cars["commit"](c);
+  const blocker = new Body("parked",1,2.2);
+  cars.space.place(blocker,8,0,0,Math.PI/2);
+  const view = new Vector3(0,2,0);
+  for (let i=0;i<70;i++) cars.update(0.1,null,view,260);
+  assert.ok(c.route.turn && c.s+c.body.length<=c.route.turn.at);
+  assert.equal(c.speed,0);
+  cars.space.remove(blocker);
+  for (let i=0;i<70;i++) cars.update(0.1,null,view,260);
+  assert.equal(c.route.street.road,streets[1]);
+  assert.ok(c.mv.position.x>9);
 });
 
 test("cars brake for Badem, show brake lights, then roll on again", () => {
@@ -173,7 +291,17 @@ for (const city of ["ankara", "istanbul"]) test(`${city} traffic at low and high
     const tier = { name: k === 1 ? "high" : "low" } as Tier;
     const dressing = new Dressing(idx, profiles, lanes, material, tier, walks, height);
     const space = dressing.traffic, trams = new Trams(profiles, material, space);
+    space.signals = new Signals(idx, profiles, lanes, height, dressing.occupied);
     const cars = new Cars(profiles, k, idx.hotspots.slice(1).map(h => h.pos), terrain.height, space);
+    const calm = idx.hotspots.filter(h=>h.calm);
+    const riders = new Riders(cars.network,space,idx.hotspots.slice(1).map(h=>h.pos),
+      (x,z)=>calm.some(h=>Math.hypot(h.pos[0]-x,h.pos[1]-z)<h.calm!),1);
+    if (site===sites[0] && k===1) {
+      const near = riders.rides.filter(r => idx.hotspots.slice(1).some(h => Math.hypot(r.pos.x-h.pos[0],r.pos.z-h.pos[1])<300));
+      const base = near.filter(r=>riders.rides.indexOf(r)<riders.baseCount).length;
+      t.diagnostic(`${base} near destinations before local trips`);
+      t.diagnostic(`${space.signals["heads"].length} heads, ${space.signals["crossings"].size} phased crossings, ${near.length} of ${riders.rides.length} rides near destinations`);
+    }
     const crossings = new Crossings(idx.crossings ?? [], space, walks, height, dressing.occupied);
     const parked: OBB[] = [];
     const points = dressing["sets"].find(s => s.kind === "car")?.items ?? [];
@@ -181,18 +309,32 @@ for (const city of ["ankara", "istanbul"]) test(`${city} traffic at low and high
       const [a, b, c, yaw] = points.slice(i, i + 4);
       if (Math.hypot(a - x, c - z) < 220) parked.push(box(new Matrix4().makeRotationY(yaw).setPosition(a, b, c), 0.88, 2.15));
     }
-    let samples = 0, outside = 0, collisions = 0, moving = 0;
+    const encountered = new Set<number>();
+    let rideSamples = 0, samples = 0, outside = 0, collisions = 0, moving = 0;
     const waits = new Map<number,number>();
     let tunnelSamples = 0, longest = 0;
     const frames = process.env.TRAFFIC_REPORT ? 900 : 250;
     for (let i = 0; i <= frames; i++) {
       const dt = i ? 0.1 : 0;
+      space.signals.update(dt, p, k === 1 ? 320 : 225);
       trams.update(dt, null);
       cars.update(dt, null, p, k === 1 ? 1050 : 450, camera);
       crossings.update(dt, p, null, { draw() {} });
       const obstacles = parked.slice();
       for (const mv of trams.movers) if (mv.position.distanceToSquared(p) < 220 ** 2)
         obstacles.push(box(mv.matrix, 1.2, 3.25));
+      for (const r of riders.rides) {
+        if (r.pos.distanceToSquared(p) > (k===1 ? 1095 : 495)**2) continue;
+        riders.step(r,dt,p,null,false,()=>{});
+        if (r.pos.distanceToSquared(p)>200**2) continue;
+        const a = box(r.mv.matrix,r.body.width,r.body.length);
+        for (const b of obstacles) if (a.center.distanceToSquared(b.center)<14**2 && a.intersectsOBB(b)) collisions++;
+        obstacles.push(a);
+        if (r.pos.distanceToSquared(p)<120**2) encountered.add(riders.rides.indexOf(r));
+        rideSamples++;
+        if (!lanes.contains(r.pos.x,r.pos.z,false) && !lanes.contains(r.pos.x,r.pos.z,true) &&
+            !tunnels.contains(r.pos.x,r.pos.z,false)) outside++;
+      }
       for (const c of cars["cars"]) {
         if (p.distanceToSquared(c.mv.position) > 200 ** 2) {
           waits.delete(c.mv.id);
@@ -217,7 +359,8 @@ for (const city of ["ankara", "istanbul"]) test(`${city} traffic at low and high
         if (i > frames - 30 && c.speed > 1) moving++;
       }
     }
-    t.diagnostic(`${site} × ${k}, ${samples} samples, ${collisions} overlaps, ${outside} off-road centres`);
+    t.diagnostic(`${site} × ${k}, ${encountered.size} distinct rides within 120 m, ${[...encountered].filter(i=>i<riders.baseCount).length} from the base fleet`);
+    t.diagnostic(`${site} × ${k}, ${samples} cars, ${rideSamples} rider samples, ${collisions} overlaps, ${outside} off-road centres`);
     if (site === ramp) {
       t.diagnostic(`${site} × ${k}, ${tunnelSamples} ramp and tunnel samples, longest stop ${longest/10} s`);
       if (process.env.TRAFFIC_REPORT) assert.ok(tunnelSamples > 0, "sample moving traffic on the underpass");
