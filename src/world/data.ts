@@ -11,6 +11,9 @@ export interface HotspotData {
   heading: number;
 }
 
+// Surface road indices and the intervening one-way centreline in decimetres.
+export interface Underpass { from: number; to: number; lanes: number; p: number[] }
+
 export interface CityIndex {
   city: string;
   proj: { lat: number; lon: number; kx: number; kz: number };
@@ -31,6 +34,7 @@ export interface CityIndex {
   /** Passenger platform points, x and z in decimetres. */
   busStops?: number[][];
   /** tunnel mouths: x, z (dm), direction into the tunnel ×100, width (dm) */
+  underpasses?: Underpass[];
   portals?: number[][];
   /** Grand Bazaar: its inner streets (dm polylines), for the vaults */
   bazaar?: { streets: number[][] };

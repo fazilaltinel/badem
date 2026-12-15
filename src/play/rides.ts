@@ -8,6 +8,7 @@ import { Body, RoadSpace } from "../life/roadSpace";
 import { Path } from "../life/path";
 import type { RoadProfile } from "../world/ground";
 import { ROAD } from "../world/streets";
+import { drivingRoads } from "../world/underpasses";
 import { inTheWay } from "../life/traffic";
 import { t } from "../ui/i18n";
 import { audio } from "../audio/audio";
@@ -178,6 +179,7 @@ export class Rides {
   private view = new THREE.Vector3(1e9, 0, 0);
 
   constructor(profiles: RoadProfile[], centres: [number, number][], private game: Game, k: number, quiet: (x: number, z: number) => boolean = () => false, private traffic = new RoadSpace()) {
+    profiles = drivingRoads(profiles);
     let seed = 99;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const pickFrom = (cls: number[], n: number, kind: Kind) => {
@@ -264,7 +266,8 @@ export class Rides {
       r.s += r.dir * r.speed * dt;
       // a courier stops at a door to deliver; a scooter waits at a corner now and then
       r.untilStop -= r.speed * dt;
-      if (r.untilStop <= 0) {
+      const ramp = r.road.below;
+      if (r.untilStop <= 0 && (!ramp || r.s < r.path.along[ramp[0]] || r.s > r.path.along[ramp[1]])) {
         r.untilStop = 120 + Math.random() * 260;
         r.pause = r.kind === "moto" ? 18 + Math.random() * 20 : 5 + Math.random() * 8;
       }

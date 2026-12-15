@@ -316,14 +316,19 @@ async function main() {
   tiles = new TileManager(idx, streets, facade, quality.tier, terrain, workers);
   scene.add(tiles.group);
   const tm = tiles;
+  // Local regression view for approaches that are hard to locate on the map.
+  const check = import.meta.env.DEV && DEBUG && QS.has("underpass")
+    ? idx.underpasses?.[Number(QS.get("underpass"))] : undefined;
   const glideTo = idx.hotspots.find((h) => h.id === "overview") ?? idx.hotspots[0];
   revealAt = new THREE.Vector3(glideTo.pos[0], 0, glideTo.pos[1]);
+  if (check) revealAt.set(check.p[0]/10, 0, check.p[1]/10);
   tiles.buildNear = revealAt;
   const tileFiles = tiles.load(revealAt, (f) => progress(0.1 + 0.4 * f));
 
   const light = groundLight = new GroundLight(idx, SUN_DIR);
-  terrainMesh = await makeTerrainMesh(idx, terrain, light);
   const quays = makeQuays(idx, terrain), roads = makeRoads(idx, terrain, light);
+  terrainMesh = await makeTerrainMesh(idx, terrain, light, roads.cuts);
+  for (const mesh of roads.openings) terrainMesh.add(mesh);
   streetCells = roads.cells;
   const walks = new WalkSpace(roads.lanes);
   prepareWalks = tileFiles.then(async () => {
@@ -434,7 +439,12 @@ async function main() {
 
   hud.setHotspots(idx.hotspots);
   // open on the whole city; the glide down to the peninsula starts when its buildings stand
-  goTo(0, true);
+  if (check) {
+    const [x,z,a,b] = check.p;
+    const yaw = Math.atan2(a-x,b-z);
+    controls.target.set(x/10, terrain.height(x/10,z/10)-4, z/10);
+    camera.position.copy(controls.target).add(new THREE.Vector3(-Math.sin(yaw)*43, 22, -Math.cos(yaw)*43));
+  } else goTo(0, true);
   minimap = new Minimap(idx);
   ready = true;
   await tileFiles;
@@ -501,7 +511,7 @@ renderer.setAnimationLoop(() => {
         tiles.revealed = true;
         laterFrom = performance.now() + 5500; // (after the glide: it stays smooth)
         later.unshift(() => void game?.prepare()); // physics and the cat, so a tap drops her at once
-        setTimeout(() => { if (!fly && !game?.active) goTo(idx.hotspots.findIndex((h) => h.id === "overview"), false, 4.5); }, 700); // glide down to the peninsula
+        if (!(import.meta.env.DEV && DEBUG && QS.has("underpass"))) setTimeout(() => { if (!fly && !game?.active) goTo(idx.hotspots.findIndex((h) => h.id === "overview"), false, 4.5); }, 700); // glide down to the peninsula
       }
     } else {
       // the rest of the city fills in, nearest the glide's end first, with a little more time a frame

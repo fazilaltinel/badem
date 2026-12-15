@@ -10,6 +10,8 @@ export const ankara: CityConfig = {
   bbox: [39.879, 32.826, 39.95, 32.874],
   demTiles: ["N39_00_E032_00"],
   outer: { bbox: [39.82, 32.7, 40.0, 33.0], demTiles: ["N39_00_E032_00"], cell: 40 },
+  // Akay has several underground forks. Follow the north-to-west through lanes.
+  underpasses: [[204494303, 1536274164, 241495166, 852394884, 892171164, 124897308]],
   // The Altındağ–Çankaya boundary (approximate) runs roughly south of Ulus and Gençlik Parkı
   districts: [{ name: "Altındağ", poly: [[39.9325, 32.8], [39.97, 32.8], [39.97, 32.9], [39.9325, 32.9]] }, { name: "Çankaya" }],
   // The citadel inside its walls (the hull of the mapped walls): old Ankara houses, timber and plaster

@@ -135,7 +135,7 @@ export class Game {
       try { this.cat = await BademModel.load(`${import.meta.env.BASE_URL}models/badem.glb`); }
       catch (e) { console.warn("Badem model failed to load, using the procedural cat", e); }
       const roads = this.d.roads();
-      return Physics.create(this.d.terrain, this.isLand!, this.d.tileGeometry, this.d.idx.tile, roads.collision, [roads.bridges, ...this.d.statics], R, roads.pavement);
+      return Physics.create(this.d.terrain, this.isLand!, this.d.tileGeometry, this.d.idx.tile, roads.collision, [roads.bridges, ...this.d.statics], R, roads.pavement, roads.cuts);
     })();
     return this.loading;
   }

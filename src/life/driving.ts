@@ -5,6 +5,7 @@ import { laneCount, type RoadProfile } from "../world/ground";
 import { Lanes } from "../world/lanes";
 import { driveableRuns, sectionNormals } from "../world/sections";
 import { ROAD } from "../world/streets";
+import { drivingRoads } from "../world/underpasses";
 import { Path } from "./path";
 
 export interface Street {
@@ -33,7 +34,7 @@ export class Network {
 
   constructor(profiles: RoadProfile[], private terrain?: (x: number, z: number) => number, private lanes = new Lanes(profiles)) {
     const key = (x: number, z: number) => `${Math.round(x / 2)},${Math.round(z / 2)}`;
-    for (const road of profiles) {
+    for (const road of drivingRoads(profiles)) {
       if (road.c > ROAD.street || road.total < 8) continue;
       for (const [start, end] of driveableRuns(road)) {
         const a = key(...road.pts[start]), b = key(...road.pts[end]);
@@ -61,6 +62,7 @@ export class Network {
     for (const s of this.streets) {
       const { road } = s;
       for (let i = s.start + 1; i < s.end; i++) {
+        if (road.below && i > road.below[0] && i < road.below[1]) continue;
         const node = key(...road.pts[i]), height = exits.get(node);
         if (height === undefined || Math.abs(height - road.ys[i]) > 2 || node === s.a || node === s.b) continue;
         const list = this.nodes.get(node) ?? [];
@@ -78,7 +80,7 @@ export class Network {
     const { road, start, end, lanes, paths } = street;
     const mid = Math.round(lanes / 2);
     const first = road.oneway || !forward ? 0 : mid;
-    const last = road.oneway ? lanes - Number(road.park && lanes > 1) : forward ? lanes : mid;
+    const last = road.oneway ? lanes - Number(!!road.park && lanes > 1) : forward ? lanes : mid;
     const lane = lanes === 1 ? 0 : first + choice % Math.max(1, last - first);
     const key = (lane * 2 + 1 + Number(bus)) * (forward ? 1 : -1);
     let path = paths.get(key);
@@ -92,7 +94,8 @@ export class Network {
           d += THREE.MathUtils.clamp((hi - lo - 2.2) / 2, 0, 1.1);
         d = hi - lo < 2 * room ? (hi + lo) / 2 : THREE.MathUtils.clamp(d, lo + room, hi - room);
         const px = x + normals[i][0] * d, pz = z + normals[i][1] * d;
-        const dy = this.terrain && !road.bridge ? this.terrain(px, pz) - this.terrain(x, z) : 0;
+        const inside = road.below && i > road.below[0] && i < road.below[1];
+        const dy = this.terrain && !road.bridge && !inside ? this.terrain(px, pz) - this.terrain(x, z) : 0;
         pts.push(new THREE.Vector3(px, road.ys[i] + dy, pz));
       }
       path = new Path(forward ? pts : pts.reverse());

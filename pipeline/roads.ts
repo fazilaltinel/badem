@@ -1,4 +1,5 @@
 // Street, tram and rail centrelines with widths.
+import type { Underpass } from "../src/world/data";
 import type { OsmElement } from "./fetch";
 import { simplify, type Projection } from "./geo";
 import { toLine } from "./osm";
@@ -7,7 +8,7 @@ import { TREE } from "../src/world/flora";
 // Keep in sync with src/world/roads.ts
 export const ROAD_CLASS = { main: 0, street: 1, service: 2, ped: 3, steps: 4, tram: 5, rail: 6 } as const;
 
-export interface Road { c: number; w: number; bridge: boolean; layer: number; oneway: boolean; lanes: number; pts: [number, number][]; name?: string; hw?: string }
+export interface Road { osmId?: number; c: number; w: number; bridge: boolean; layer: number; oneway: boolean; lanes: number; pts: [number, number][]; name?: string; hw?: string }
 
 function classOf(t: Record<string, string>): [number, number] | null {
   const h = t.highway, r = t.railway;
@@ -76,7 +77,7 @@ export function buildRoads(proj: Projection, els: OsmElement[], box?: Box): Road
     if (pts.length < 2) continue;
     const oneway = t.oneway === "yes" || t.oneway === "1" || t.junction === "roundabout" || /_link$/.test(t.highway ?? "");
     const lanes = parseInt(t.lanes ?? "") || 0;
-    out.push({ c: cw[0], w: Math.min(width, 30), bridge: t.bridge === "yes" || t.bridge === "viaduct", layer, oneway, lanes, pts, name: t.name, hw: t.highway });
+    out.push({ osmId: el.id, c: cw[0], w: Math.min(width, 30), bridge: t.bridge === "yes" || t.bridge === "viaduct", layer, oneway, lanes, pts, name: t.name, hw: t.highway });
     }
   }
   return out;
@@ -140,4 +141,37 @@ export function buildPortals(proj: Projection, els: OsmElement[], box?: Box): [n
     }
   }
   return out;
+}
+
+/** Keep the actual shared OSM nodes. Nearby carriageways often go different ways. */
+export function buildUnderpasses(proj: Projection, els: OsmElement[], roads: Road[], chains: number[][]): Underpass[] {
+  const ways = new Map(els.filter(e => e.type === "way").map(e => [e.id, e]));
+  const used = new Set<number>();
+  return chains.map(ids => {
+    const chain = ids.map(id => {
+      const e = ways.get(id);
+      if (!e?.nodes?.length || !e.geometry || e.tags?.oneway !== "yes" || used.has(id))
+        throw new Error(`Review missing, shared or reversed underpass way ${id}`);
+      used.add(id);
+      return e;
+    });
+    for (let i = 1; i < chain.length; i++) {
+      if (chain[i-1].nodes!.at(-1) !== chain[i].nodes![0])
+        throw new Error(`Disconnected underpass before way ${ids[i]}`);
+    }
+    const inner = chain.slice(1, -1);
+    if (!inner.length || inner.some(e => e.tags?.tunnel !== "yes"))
+      throw new Error(`Review cover on underpass ${ids.join()}`);
+    const pts = inner.flatMap((e, i) => toLine(proj, e).slice(i ? 1 : 0));
+    const approach = (id: number, at: number, point: [number, number]) => {
+      const n = roads.findIndex(r => r.osmId === id && r.oneway && !r.bridge &&
+        r.pts.at(at)!.every((x, i) => Math.abs(x-point[i]) < 0.01));
+      if (n < 0) throw new Error(`Review underpass approach ${id}`);
+      return n;
+    };
+    const from = approach(ids[0], -1, pts[0]), to = approach(ids.at(-1)!, 0, pts.at(-1)!);
+    const lanes = Math.min(roads[from].lanes || 2, roads[to].lanes || 2,
+      ...inner.map(e => Number(e.tags?.lanes) || 2));
+    return { from, to, lanes, p: simplify(pts, 0.2).flatMap(p => p.map(x => Math.round(x*10))) };
+  });
 }

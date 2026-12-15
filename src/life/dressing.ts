@@ -199,6 +199,7 @@ export class Dressing {
       return false;
     };
     const put = (k: Kind, path: Path, s: number, off: number, along = false) => {
+      if (current?.cut && s >= path.along[current.cut[0]]-2 && s <= path.along[current.cut[1]]+2) return false;
       path.sample(s, P, D);
       const len = Math.hypot(D.x, D.z) || 1;
       const nx = -D.z / len, nz = D.x / len; // right-hand normal

@@ -141,7 +141,9 @@ export class FollowCam {
     this.cur = free < this.cur ? Math.max(0.3, free) : this.cur + (Math.min(free, this.dist) - this.cur) * ease(dt, 4);
     const pos = this.t.clone().addScaledVector(this.dir, this.cur);
     const ground = this.terrainHeight(pos.x, pos.z) + 0.3;
-    if (pos.y < ground) pos.y = ground;
+    // Under a crossing the surface DEM describes the roof. The sphere sweep
+    // already keeps the camera inside the bore and above its actual floor.
+    if (pos.y < ground && this.t.y >= this.terrainHeight(this.t.x, this.t.z)) pos.y = ground;
 
     // a touch wider when she runs
     const fov = FOV + 8 * clamp((target.speed - walk) / (run - walk), 0, 1);

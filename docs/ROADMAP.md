@@ -47,6 +47,30 @@ and animated parts by distance and tier. Compare phone and desktop views, triang
 draw counts, file sizes and frame times. Check the low tier and record device limits.
 Keep map rebuilds and their generated data in the same checkpoint.
 
+### 6A pilot progress
+
+Both main directions of Haşim İşcan in İstanbul and the north-to-west route at Akay
+in Ankara now connect. The city configs list the OSM ways in travel order. Rebuilding
+checks shared nodes and one-way directions. Depth (5.6 m), clearance (4.65 m) and
+ramp lengths are estimates from the terrain and available approach lengths.
+The warm ceiling strips use vertex colours, with no extra light sources.
+
+- In development, open `/ankara?debug&underpass=0` or `/istanbul?debug&underpass=0`.
+  Use `underpass=1` for the other İstanbul direction. Tap just inside the opening
+  and check the camera, passing vehicles and the separate street overhead.
+- `tests/underpasses.test.ts` checks 2,509 lane positions, runs Badem's controller
+  over all three routes, checks both spawn levels and follows vehicles through
+  isolated links. The browser check covered both entrances and the Akay curve.
+- Ankara adds one passage mesh (2,072 triangles) and one terrain patch (net 180
+  terrain triangles). İstanbul adds two passages (1,498 triangles combined) and
+  one patch (net 246 terrain triangles). The rebuilt city indexes grew by 94 bytes
+  combined. At 390 × 844 on Low, one Akay interior sample showed 60 fps, 253 calls
+  and 1.01 million triangles for the whole view on desktop. Test on a real phone.
+- To continue 6A, review the remaining Akay forks and service connections, queues
+  in mixed traffic, rider journeys and the remaining 106 Ankara and 70 İstanbul
+  portal records. Several records can describe one mouth. Keep uncertain routes
+  closed until their links and geometry have been checked.
+
 ### Phase 5 checkpoints
 
 The [street life notes](STREET-LIFE.md) cover references, measurements and remaining gaps.

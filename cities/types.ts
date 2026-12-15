@@ -30,6 +30,8 @@ export interface CityConfig {
   outer?: { bbox: [number, number, number, number]; demTiles: string[]; cell: number };
   hotspots: Hotspot[];
   /** Mapped passenger platforms, latitude and longitude. */
+  /** Directed OSM way chains, including both surface approaches. */
+  underpasses?: number[][];
   busStops?: [number, number][];
   /** Use the named park's OSM footprint. The mix fills unrecorded trees only. */
   planting?: { name: string; mix: import("../src/world/flora").TreeForm[]; openLawns?: boolean; willows?: boolean; spacing?: number }[];

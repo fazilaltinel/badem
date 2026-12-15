@@ -9,7 +9,7 @@ const dm = (v: number) => Math.round(v * 10);
 import { paintGround } from "./ground";
 import { buildBuildings, KIND, packTile, resolveParts, ROOF, STYLE, type Building } from "./buildings";
 import { toLine, toPolys } from "./osm";
-import { buildCrossings, buildPortals, buildRoads, buildTrees, ROAD_CLASS } from "./roads";
+import { buildUnderpasses, buildCrossings, buildPortals, buildRoads, buildTrees, ROAD_CLASS } from "./roads";
 import { buildTerrain, sample } from "./terrain";
 import { buildOuter } from "./outer";
 import { covers, fitPlan, modelPlan } from "./landmarks";
@@ -1149,6 +1149,7 @@ const index = {
   parks,
   busStops: city.busStops?.map(([lat, lon]) => project(proj, lat, lon).map(dm)),
   plate: city.plate,
+  underpasses: buildUnderpasses(proj, osm.streets, roads, city.underpasses ?? []),
   portals: buildPortals(proj, osm.streets, inner).map(([x, z, dx, dz, w]) => [dm(x), dm(z), Math.round(dx * 100), Math.round(dz * 100), dm(w)]),
   trees: trees.flatMap(([x, z, k]) => [dm(x), dm(z), k]),
   shrubs: plantingPlan.shrubs,
@@ -1161,6 +1162,11 @@ const index = {
   piers,
   hotspots: city.hotspots.map((h) => ({ ...h, pos: project(proj, h.lat, h.lon) })),
 };
+// Service passages can share an entrance with a through road. Remove every
+// duplicate headwall at that point, while retaining unrelated portals.
+const mouths = new Set(index.underpasses.flatMap(({ p }) =>
+  [p.slice(0, 2).join(), p.slice(-2).join()]));
+index.portals = index.portals.filter(([x, z]) => !mouths.has([x, z].join()));
 const profiles = fitStreets(index, terrainOf(index.terrain, Float32Array.from(tq, v => v / 10)), buildings, roads);
 const lanes = new Lanes(profiles);
 index.trees = trees.filter(([x, z]) => !lanes.contains(dm(x) / 10, dm(z) / 10, false, 0.25)).flatMap(([x, z, k]) => [dm(x), dm(z), k]);

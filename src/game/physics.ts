@@ -4,6 +4,7 @@
 //   static    bridges, quay walls, aqueduct and city walls (once)
 import type * as R from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
+import type { Excavation } from "../world/excavation";
 import type { Terrain } from "../world/data";
 import type { Mover } from "../life/mover";
 import { STREET_PATCH as PATCH, type Pavements } from "../world/pavements";
@@ -26,7 +27,7 @@ export class Physics {
 
   private constructor(private R: RAPIER, private terrain: Terrain, private isLand: (x: number, z: number) => boolean,
     private tileGeometry: (key: string) => THREE.BufferGeometry | null, private tileSize: number, readonly radius: number,
-    private pavement: Pavements["collision"]) {
+    private pavement: Pavements["collision"], private cuts?: Excavation) {
     this.world = new R.World({ x: 0, y: 0, z: 0 });
     this.cc = this.world.createCharacterController(0.015);
     this.cc.setUp({ x: 0, y: 1, z: 0 });
@@ -39,10 +40,10 @@ export class Physics {
   }
 
   static async create(terrain: Terrain, isLand: (x: number, z: number) => boolean, tileGeometry: (key: string) => THREE.BufferGeometry | null,
-    tileSize: number, roads: THREE.BufferGeometry, statics: THREE.BufferGeometry[], radius: number, pavement: Pavements["collision"]): Promise<Physics> {
+    tileSize: number, roads: THREE.BufferGeometry, statics: THREE.BufferGeometry[], radius: number, pavement: Pavements["collision"], cuts?: Excavation): Promise<Physics> {
     const R = await import("@dimforge/rapier3d-compat");
     await R.init();
-    const p = new Physics(R, terrain, isLand, tileGeometry, tileSize, radius, pavement);
+    const p = new Physics(R, terrain, isLand, tileGeometry, tileSize, radius, pavement, cuts);
     for (const g of statics) p.addStatic(g);
     // streets are drawn a little above the terrain: walk on them, not under them
     // (counted first, then copied into one compact array per patch)
@@ -99,11 +100,14 @@ export class Physics {
     const road = this.roadTris.get(`t${px}_${pz}`) ?? new Float32Array(0);
     const nv = n * n;
     const walk = this.pavement(px, pz);
-    const verts = new Float32Array(v.length + road.length + walk.length);
+    const clipped = this.cuts?.clip(v, idx, n, CELL);
+    const kept = clipped?.kept ?? idx;
+    const verts = new Float32Array(v.length + road.length + walk.length + (clipped?.extra.length ?? 0));
     verts.set(v); verts.set(road, v.length); verts.set(walk, v.length + road.length);
-    const all = new Uint32Array(idx.length + (road.length + walk.length) / 3);
-    all.set(idx);
-    for (let i = 0; i < (road.length + walk.length) / 3; i++) all[idx.length + i] = nv + i;
+    if (clipped) verts.set(clipped.extra, v.length + road.length + walk.length);
+    const all = new Uint32Array(kept.length + verts.length/3 - nv);
+    all.set(kept);
+    for (let i = 0; i < verts.length/3 - nv; i++) all[kept.length + i] = nv + i;
     const desc = this.R.ColliderDesc.trimesh(verts, all);
     return desc ? this.world.createCollider(desc) : null;
   }
@@ -219,7 +223,10 @@ export class Physics {
       for (let k = 0; k < n; k++) {
         const a = (k / n) * Math.PI * 2 + ring * 0.7;
         const fx = at.x + Math.cos(a) * ring, fz = at.z + Math.sin(a) * ring;
-        const top = Math.max(at.y, this.terrain.height(fx, fz)) + 2.5; // (from above the ground, whatever height was asked)
+        // An oblique map tap can hit the road just inside a tunnel mouth.
+        // Honour that floor first, then search the surrounding surface as usual.
+        const ground = this.terrain.height(fx, fz);
+        const top = ring === 0 && at.y < ground - 2.5 ? at.y + 2.5 : Math.max(at.y, ground) + 2.5;
         const hit = this.ray(new THREE.Vector3(fx, top, fz), down, 12 + top - at.y);
         if (!hit || hit.normal.y < 0.6 || hit.point.y < 1.2) continue; // (not the sea bed: she stays out of the water)
         if (inside(hit.point.x, hit.point.y, hit.point.z)) continue; // within a building's walls

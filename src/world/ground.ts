@@ -1,5 +1,7 @@
 // Terrain (draped ground texture, water cut out by alpha), sea, quay walls, streets and trees.
 import * as THREE from "three";
+import { Excavation } from "./excavation";
+import { buildPassage, connect, type Bore } from "./underpasses";
 import { Lanes } from "./lanes";
 import { edge, fitLanes, sectionNormals } from "./sections";
 import { Pavements, pavementLift } from "./pavements";
@@ -14,7 +16,7 @@ export const SEA_Y = 0;
  * piece stays under 65,536 vertices, so it is indexed with 16 bits: some GPUs (phone emulators among them)
  * drop a mesh indexed with 32, and pieces out of view are skipped.
  */
-export async function makeTerrainMesh(idx: CityIndex, t: Terrain, light: GroundLight): Promise<THREE.Group> {
+export async function makeTerrainMesh(idx: CityIndex, t: Terrain, light: GroundLight, cuts: Excavation): Promise<THREE.Group> {
   const { w, h, cell, x0, z0 } = t;
   const gw = idx.ground.w * idx.ground.res, gh = idx.ground.h * idx.ground.res;
   const tex = await new THREE.TextureLoader().loadAsync(dataUrl(idx.city, "ground.png"));
@@ -49,7 +51,22 @@ export async function makeTerrainMesh(idx: CityIndex, t: Terrain, light: GroundL
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     g.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
-    g.setIndex(new THREE.BufferAttribute(index, 1));
+    const clipped = cuts.clip(pos, index, pw, cell);
+    g.setIndex(new THREE.BufferAttribute(clipped?.kept ?? index, 1));
+    if (clipped?.extra.length) {
+      const patch = new THREE.BufferGeometry(), v = clipped.extra;
+      const coords = new Float32Array(v.length/3*2);
+      for (let i = 0; i < v.length/3; i++) {
+        coords[i*2] = (v[i*3] - idx.box.x0)/gw;
+        coords[i*2+1] = 1 - (v[i*3+2] - idx.box.z0)/gh;
+      }
+      patch.setAttribute("position", new THREE.BufferAttribute(v, 3));
+      patch.setAttribute("uv", new THREE.BufferAttribute(coords, 2));
+      patch.computeVertexNormals();
+      const fill = new THREE.Mesh(patch, mat);
+      fill.receiveShadow = true;
+      group.add(fill);
+    }
     const mesh = new THREE.Mesh(g, mat);
     mesh.receiveShadow = true;
     group.add(mesh);
@@ -88,6 +105,9 @@ const DECK = new THREE.Color("#8d8578");
 
 /** Street ribbons draped on the terrain; also returns the bridge decks alone (for physics). */
 export interface RoadProfile {
+  cut?: [number, number];   // surface intervals replaced by an open ramp
+  bore?: Bore;              // attached only to the incoming road
+  below?: [number, number]; // ramp-to-ramp interval on the through route
   c: number;              // class (see pipeline/roads.ts)
   oneway: boolean;
   lanes: number;          // from OSM, 0 when unknown
@@ -182,6 +202,7 @@ function paintLine(b: Builder, prof: RoadProfile, sides: number[][], offset: (i:
     b.quad(at(i, f0, -width / 2), at(i, f0, width / 2), at(i, f1, width / 2), at(i, f1, -width / 2), PAINT);
   for (let i = 0; i < pts.length - 1; i++) {
     const s0 = along[i], s1 = along[i + 1], len = s1 - s0;
+    if (prof.cut && i >= prof.cut[0] && i < prof.cut[1]) continue;
     if (len < 1e-3 || prof.np[i] || prof.np[i + 1]) continue; // no lines inside a junction
     if (!dashed) { strip(i, 0, 1); continue; }
     // pieces of this segment that fall on a dash
@@ -233,7 +254,7 @@ function zebras(b: Builder, idx: CityIndex, t: Terrain) {
 
 /** The streets, laid in square cells as they are needed (see makeRoads). */
 /** The street surfaces Badem walks on, and the bridge decks. */
-export interface RoadSolids { bridges: THREE.BufferGeometry; collision: THREE.BufferGeometry; pavement: Pavements["collision"] }
+export interface RoadSolids { cuts: Excavation; bridges: THREE.BufferGeometry; collision: THREE.BufferGeometry; pavement: Pavements["collision"] }
 
 export interface StreetCells {
   pavements: Pavements;
@@ -250,7 +271,7 @@ export interface StreetCells {
  * markings, rails and kerbs, is laid cell by cell (CELL metres square) as the camera nears, nearest first,
  * a few milliseconds a frame; the first cells come before the city shows.
  */
-export function streetProfiles(idx: Pick<CityIndex, "roads">, t: Terrain) {
+export function streetProfiles(idx: Pick<CityIndex, "roads" | "underpasses">, t: Terrain) {
   const profiles = idx.roads.map((r) => roadProfile(r, t));
   taperJoins(profiles);
   freeWidths(profiles);
@@ -264,10 +285,11 @@ export function streetProfiles(idx: Pick<CityIndex, "roads">, t: Terrain) {
     for (let j = 0; j < data.length; j++) p.section[j] = data.charCodeAt(j);
     fitLanes(p);
   });
+  if (idx.underpasses) connect(profiles, idx.underpasses, t);
   return profiles;
 }
 
-export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mesh: THREE.Group; profiles: RoadProfile[]; lanes: Lanes; solids: () => RoadSolids; cells: StreetCells } {
+export function makeRoads(idx: CityIndex, t: Terrain, light: Pick<GroundLight, "apply">): { openings: THREE.Mesh[]; cuts: Excavation; mesh: THREE.Group; profiles: RoadProfile[]; lanes: Lanes; solids: () => RoadSolids; cells: StreetCells } {
   DRAPE = t;
   const profiles = streetProfiles(idx, t);
   const lanes = new Lanes(profiles);
@@ -280,6 +302,7 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mes
   /** One stretch of a street (point i-1 to i of street ri), into whichever builders are given. */
   const emit = (ri: number, i: number, b: Builder | null, coll: Builder | null, decks: Builder | null) => {
     const r = idx.roads[ri], prof = profiles[ri];
+    if (prof.cut && i > prof.cut[0] && i <= prof.cut[1]) return;
     const { pts, ys, hw, wf } = prof;
     const col = ROAD_COLORS[r.c];
     // paving: footways, squares and steps in stone flags; most old-city streets and lanes in setts
@@ -397,6 +420,17 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mes
     releaseAfterUpload(part); // (drawn only: Badem walks on the collision surface)
     m.add(part);
   };
+  const cuts = new Excavation();
+  const coll = new Builder({ col: false, wall: false, pat: false });
+  const openings: THREE.Mesh[] = [];
+  const lining = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true });
+  for (const p of profiles) if (p.bore) {
+    const surface = buildPassage(p.bore, t, cuts, coll);
+    // Keep the positions for map taps on exposed ramps.
+    const mesh = new THREE.Mesh(surface, lining);
+    mesh.receiveShadow = true;
+    openings.push(mesh);
+  }
   // the zebra crossings, all at once (few)
   const zebra = new Builder({ wall: false, pat: false });
   zebras(zebra, idx, t);
@@ -433,11 +467,11 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: GroundLight): { mes
   let made: RoadSolids | null = null;
   const solids = () => {
     if (made) return made;
-    const decks = new Builder({ col: false, wall: false, pat: false }), coll = new Builder({ col: false, wall: false, pat: false });
+    const decks = new Builder({ col: false, wall: false, pat: false });
     for (let ri = 0; ri < idx.roads.length; ri++) for (let i = 1; i < profiles[ri].pts.length; i++) emit(ri, i, null, coll, decks);
-    return (made = { bridges: solidGeometry(decks), collision: solidGeometry(coll), pavement: pavements.collision });
+    return (made = { cuts, bridges: solidGeometry(decks), collision: solidGeometry(coll), pavement: pavements.collision });
   };
-  return { mesh: m, profiles, lanes, solids, cells };
+  return { openings, cuts, mesh: m, profiles, lanes, solids, cells };
 }
 
 /** Tunnel and underpass mouths where a street dives under: concrete headwall, dark opening. */

@@ -11,6 +11,7 @@ export interface OsmElement {
   lat?: number;
   lon?: number;
   tags?: Record<string, string>;
+  nodes?: number[];
   geometry?: { lat: number; lon: number }[];
   members?: { type: string; ref: number; role: string; geometry?: { lat: number; lon: number }[] }[];
 }
