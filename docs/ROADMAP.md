@@ -6,24 +6,42 @@ between districts. Keep the interface quiet and follow [İznik](DESIGN.md).
 
 ## Current work
 
-Phase 4 is implemented for İstanbul and Ankara on `codex/phase-4-trees-parks`, based on
-Phase 3 at `e72d245` on `codex/phase-3-architecture`. This includes Phase 2 at `4129016`
+Phase 5 combines the original Phases 5, 6 and 7 on `codex/phase-5-street-life` for
+İstanbul and Ankara. It builds on Phase 4 at `488bcd8` on `codex/phase-4-trees-parks`,
+based on Phase 3 at `e72d245` on `codex/phase-3-architecture`. This includes Phase 2 at `4129016`
 on `codex/phase-2-traffic` and Phase 1 at `ab99871` on `codex/phase-1-streets`.
-Phase 5, street furniture and materials, is next and needs approval.
+The next phase is **cat-scale exploration** (original Phase 8). It needs approval.
 Preserve the work across branches. Ask before each further phase, create a fresh branch and
 commit the tested changes there. Never merge or push to `main`. It publishes to badem.city.
+
+### Phase 5 checkpoints
+
+The [street life notes](STREET-LIFE.md) cover references, measurements and remaining gaps.
+Keep all three checkpoints together when continuing from this branch.
+
+- **5a** (`616422f`) covers furniture, signs, walls, entrances and paving. Rebuilt both
+  maps and removed the Gezi and Seğmenler views from Places. Keep both parks in the world.
+  Only a small set of mapped bus stops is available. Expand coverage with verified data.
+- **5b** (`ed5fe0a`, original Phase 6) adds contact shade and uses the placement of real
+  geometry for overhangs, vehicle footprints and street objects.
+- **5c** (original Phase 7) seats people on benches, adds waiting passengers, gestures,
+  parcel carriers and local animal reactions. Space walkers and groups at spawn.
+  Passing through busy crowds still needs playtesting.
+- All 39 tests passed with `TRAFFIC_REPORT=1`. The production build passed with the
+  existing chunk size and GLTFLoader warnings. Checked Kızılay, İstiklal and Kuğulu
+  in the running game. Measure sustained performance and touch on physical phones.
 
 ### Phase 4 checkpoint
 
 Both cities share new trees, slope-aware shade, pond edges and clearance checks for
 park furniture. [Park references and measurements](PARKS.md) explain the estimates
-for Kuğulu, Seğmenler and Gezi. The last two now appear in Places. Both city datasets
+for Kuğulu, Seğmenler and Gezi. Phase 5 removed the last two views from Places. Both city datasets
 were rebuilt. On low, the tree layer has 14–24% fewer triangles at the three comparison
 points before camera culling, with 6–18 more enabled batches.
 
 - Checked all three parks at cat height, including desktop and 390 × 844 views.
   Rechecked the Kuğulu fountain, swan houses and bank, and a bench that had extended
-  across a path at Gezi. Crowds still bunch up near the pond. Revisit this in Phase 7.
+  across a path at Gezi. Crowds bunched near the pond. See Phase 5c for the spacing changes.
 - New destinations changed traffic distribution and exposed a car cutting a corner
   near İstiklal. Turns now check the lane grid and try tighter curves when needed.
   The 90-second runs at two densities found zero overlaps and zero off-road centres
@@ -124,14 +142,16 @@ vehicle overlaps addressed in Phase 2.
    shop interiors and rooflines according to the area. Ground dishes, tanks and other equipment.
 4. **Trees and parks.** Follow actual planting, paths, pond edges and local species. Vary age,
    canopy shape, branching and understory. Compare Kuğulu, Gezi and Seğmenler at cat height.
-5. **Street furniture and materials.** Fit stops, planters, street plates, bins, wall finishes,
-   thresholds and paving transitions to real locations. Only use verified text and licensed assets.
-6. **Light and shade.** Add contact shade where buildings, balconies, awnings, vehicles, trees
-   and street objects meet their surroundings. Prefer baked detail and vertex colours.
-7. **Everyday life.** People waiting, talking, sitting, making deliveries and noticing animals.
-   Let birds and street cats respond locally. Simplify distant behaviour.
-8. **Cat-scale exploration.** Look for low walls, ledges, gaps, chairs, sheltered resting places,
-   water bowls and sunny steps. Make them useful to Badem on ordinary streets.
+5. **Street life** combines three checkpoints.
+   - **5a. Street furniture and materials.** Fit stops, planters, street plates, bins, wall finishes,
+     thresholds and paving transitions to real locations. Only use verified text and licensed assets.
+   - **5b. Light and shade.** Add contact shade where buildings, balconies, awnings, vehicles, trees
+     and street objects meet their surroundings. Prefer baked detail and vertex colours.
+   - **5c. Everyday life.** People waiting, talking, sitting, making deliveries and noticing animals.
+     Let birds and street cats respond locally. Simplify distant behaviour.
+
+**Next, Phase 8. Cat-scale exploration.** Look for low walls, ledges, gaps, chairs,
+sheltered resting places, water bowls and sunny steps. Make them useful to Badem on ordinary streets.
 
 ## Reviewing each phase
 

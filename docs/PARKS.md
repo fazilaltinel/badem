@@ -1,8 +1,8 @@
 # Trees and parks
 
-Use **Places** to compare Swan Park (Kuğulu) and Seğmenler Park in Ankara with
-Taksim Gezi Park in İstanbul. Check the view from the map and walk the paths beside
-each pond. Keep the shore visible from Badem's height.
+Use **Places** for Swan Park (Kuğulu) in Ankara. Reach Seğmenler from the map
+near Kuğulu and Gezi from Taksim Square in İstanbul. The latter two parks have no
+separate Places entries. Check the map and walk the paths beside each pond. Keep the shore visible from Badem's height.
 
 ## Mapping and references
 
@@ -52,6 +52,6 @@ total fell because distant trees are simpler and overlapping procedural planting
 is less dense. Measure draw calls, loading, memory and sustained frame times during
 a walk on a mid-range phone before drawing conclusions about performance.
 
-Run `node --import tsx/esm --test tests/parks.test.ts` for checks at the current
-Places coordinates. Those positions differ slightly from the fixed comparisons above.
+Run `node --import tsx/esm --test tests/parks.test.ts` for checks at fixed coordinates
+independent of the Places list.
 Keep the traffic tests in the review because Places also affects vehicle distribution.

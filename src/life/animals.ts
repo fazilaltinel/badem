@@ -124,6 +124,7 @@ const COATS = ["sarman", "tekir", "tuxedo", "calico", "kara", "ak"];
 const POSES = ["sleep", "sit", "idle", "eat", "idle_alt"];
 
 interface StreetCat {
+  asleep?: boolean;
   root: THREE.Object3D; mixer: THREE.AnimationMixer; belly: boolean; pose: THREE.AnimationAction; call: THREE.AnimationAction | null; pitch: number;
   // a stroller: where along its path it is, which way, how far it goes, and how long it rests at either end
   walk?: { path: Path; s: number; s0: number; s1: number; dir: 1 | -1; side: number; rest: number; action: THREE.AnimationAction; idle: THREE.AnimationAction };
@@ -186,7 +187,7 @@ export class StreetCats {
       const belly = pose === "sleep" && r() < 0.4;
       if (belly) { root.rotation.z = Math.PI; root.position.y += 0.22; }
       this.group.add(root);
-      this.cats.push({ root, mixer, belly, pose: action, call, pitch: 0.8 + r() * 0.5 });
+      this.cats.push({ root, mixer, belly, asleep: pose === "sleep", pose: action, call, pitch: 0.8 + r() * 0.5 });
     }
   }
 
@@ -196,7 +197,7 @@ export class StreetCats {
     if (c.call && !c.belly) { (c.walk ? (c.walk.rest > 0 ? c.walk.idle : c.walk.action) : c.pose).fadeOut(0.2); c.call.reset().fadeIn(0.2).play(); }
   }
 
-  update(dt: number, camera: THREE.Vector3) {
+  update(dt: number, camera: THREE.Vector3, badem: THREE.Vector3 | null = null) {
     for (const c of this.cats) {
       const w = c.walk;
       if (w) {
@@ -210,11 +211,25 @@ export class StreetCats {
         }
         w.path.sample(w.s, this.p, this.d);
         c.root.position.set(this.p.x - this.d.z * w.side, this.p.y, this.p.z + this.d.x * w.side);
-        if (w.rest <= 0) c.root.rotation.y = Math.atan2(this.d.x * w.dir, this.d.z * w.dir);
       }
-      const d = c.root.position.distanceTo(camera);
-      c.root.visible = d < 160;
-      if (d < 70) c.mixer.update(dt);
+      const p = c.root.position;
+      const d2 = p.distanceToSquared(camera);
+      c.root.visible = d2 < 160**2;
+      if (d2 >= 70**2) continue;
+      if (!c.asleep && badem && p.distanceToSquared(badem) < 3.1**2 && Math.abs(badem.y-p.y) < 0.9) {
+        const dx = badem.x-p.x, dz = badem.z-p.z;
+        if (w && w.rest <= 0 && dx*dx + dz*dz < 1.5**2 && (dx*this.d.x + dz*this.d.z)*w.dir > 0) {
+          w.rest = 2;
+          w.action.fadeOut(0.3);
+          w.idle.reset().fadeIn(0.3).play();
+        }
+        if (!w || w.rest > 0) {
+          const delta = Math.atan2(dx, dz) - c.root.rotation.y;
+          c.root.rotation.y += THREE.MathUtils.clamp(Math.atan2(Math.sin(delta), Math.cos(delta)), -2*dt, 2*dt);
+        }
+      }
+      if (w && w.rest <= 0) c.root.rotation.y = Math.atan2(this.d.x * w.dir, this.d.z * w.dir);
+      c.mixer.update(dt);
     }
   }
 }

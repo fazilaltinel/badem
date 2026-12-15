@@ -7,6 +7,7 @@ import type { Life } from "../life/life";
 import type { CityIndex, Terrain } from "../world/data";
 import type { RoadProfile } from "../world/ground";
 import { discover } from "./discoveries";
+import { audio } from "../audio/audio";
 import { GroundFlock } from "./flocks";
 import { Toys } from "./toys";
 import { Rides } from "./rides";
@@ -70,14 +71,14 @@ export class Play {
     for (const spots of [onFootways(this.spots.eminonu, 70, 70), onFootways(hippodrome, 70, 36), onFootways(this.spots.kizilay, 80, 60), onFootways(this.spots.kocatepe, 70, 36), onFootways(this.spots.kugulu, 45, 40)]) {
       if (!spots.length) continue;
       const f = new GroundFlock(spots, "pigeon");
-      f.onScatter = () => discover(idx.city === "ankara" ? "pigeons_ank" : "pigeons");
+      f.onScatter = at => { audio.play("wings", at); discover(idx.city === "ankara" ? "pigeons_ank" : "pigeons"); };
       this.flocks.push(f);
     }
     // gulls resting on the Galata Bridge, by the fishermen
     const rest = life.people.fishermen.filter((_, i) => i % 4 === 1).map((f) => f.pos.clone().addScaledVector(f.out, 0.35));
     if (rest.length) {
       const g = new GroundFlock(rest, "gull");
-      g.onScatter = () => discover("gulls");
+      g.onScatter = at => { audio.play("wings", at); discover("gulls"); };
       this.flocks.push(g);
     }
     for (const f of this.flocks) this.group.add(f.group);
@@ -135,7 +136,7 @@ export class Play {
     g.input.setContext(playing && !g.paused ? ctx : []);
     this.petting.update(dt, this.camera);
     const me = playing ? g.position : null;
-    for (const f of this.flocks) f.update(dt, t, me, playing ? g.speed : 0);
+    for (const f of this.flocks) f.update(dt, t, me, playing ? g.speed : 0, this.camera.position);
     for (const [k, v] of this.fishCool) this.fishCool.set(k, v - dt);
     this.simitCool -= dt;
 

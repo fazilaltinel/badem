@@ -113,7 +113,17 @@ function distant() {
   return b.build();
 }
 
-interface Pose { phase: number; fishing?: boolean; looking: number; pet?: { bend: number } }
+function parcel() {
+  const b = make(), paper = C("#bc8955"), tape = C("#e1bf8a");
+  b.box(0, 0, 0, 1, 0, 0.18, 0.126, 0.137, paper, C("#d9a871"));
+  b.box(0, 0.091, 0, 1, 0, 0.025, 0.039, 0.14, tape);
+  return b.build();
+}
+
+interface Pose {
+  phase: number; fishing?: boolean; looking: number; pet?: { bend: number };
+  seated?: boolean; foot?: number; glance?: number; gesture?: number; carrying?: boolean;
+}
 export const STRIDE = 1 / 0.195; // radians per metre of travel
 const LIMIT = 384;
 const ranges = { lowest: 22, low: 32, medium: 42, high: 55, ultra: 65 };
@@ -127,6 +137,7 @@ export class Figures {
   private hands = batch(this.group, ball, LIMIT * 2, new THREE.MeshLambertMaterial());
   private legs = batch(this.group, limb(0.092), LIMIT * 4);
   private shoes = batch(this.group, shoe(), LIMIT * 2);
+  private parcels = batch(this.group, parcel(), LIMIT);
   private shadows = shade(this.group, LIMIT);
   private far = batch(this.group, distant(), 4096);
   private farLegs = batch(this.group, new THREE.BoxGeometry(0.152, 0.875, 0.163).translate(0, -0.4375, 0), 8192, new THREE.MeshLambertMaterial());
@@ -178,17 +189,23 @@ export class Figures {
   draw(id: number, x: number, y: number, z: number, yaw: number, pose: Pose, stride: number, hand?: THREE.Vector3) {
     const d2 = this.v.set(x, y + 1, z).distanceToSquared(this.camera);
     if (d2 > this.range ** 2) return;
-    const { phase, fishing } = pose;
+    const { phase, fishing, seated, carrying, gesture = 0, foot = 0 } = pose;
     const top = tops[Math.floor(rand(id, 1) * tops.length)];
     const height = 0.91 + rand(id, 2) * 0.16, width = 0.88 + rand(id, 3) * 0.27;
     const pants = trousers[Math.floor(rand(id, 4) * trousers.length)];
     this.root.copy(place(x, y, z, width, height, height, yaw));
     if (d2 > this.near ** 2 || this.shadows.count >= LIMIT) {
-      if (this.far.count < this.far.instanceMatrix.count) {
+      if (this.far.count < this.far.instanceMatrix.count && this.farLegs.count + (seated ? 4 : 2) <= this.farLegs.instanceMatrix.count) {
+        if (seated) this.root.elements[13] += 0.55 - 0.88 * height;
         this.far.setMatrixAt(this.far.count, this.root);
         this.far.setColorAt(this.far.count++, top);
         const angle = Math.sin(phase) * stride * 0.34;
-        for (let s = -1; s <= 1; s += 2) this.put(this.farLegs, place(s * 0.099, 0.88, 0, 1, 1, 1, 0, -s * angle), pants);
+        for (let s = -1; s <= 1; s += 2) {
+          if (seated) {
+            this.put(this.farLegs, place(s * 0.099, 0.88, 0, 1, 0.49, 1, 0, -Math.PI/2), pants);
+            this.put(this.farLegs, place(s * 0.099, 0.88, 0.415, 1, (0.55-foot)/(0.875*height), 1), pants);
+          } else this.put(this.farLegs, place(s * 0.099, 0.88, 0, 1, 1, 1, 0, -s * angle), pants);
+        }
       }
       return;
     }
@@ -196,23 +213,24 @@ export class Figures {
     const bend = pose.pet?.bend ?? 0;
     const face = skin[Math.floor(rand(id, 5) * skin.length)];
     const sway = Math.sin(phase) * stride;
-    const hip = 0.88 - 0.046 * sway * sway - 0.4 * bend;
+    const hip = seated ? 0.55 / height : 0.88 - 0.046 * sway * sway - 0.4 * bend;
     const idle = Math.sin(this.time * 1.6 + id) * (1 - stride) * (1 - bend);
-    const tilt = 0.04 * stride + 0.62 * bend + 0.012 * idle;
-    const twist = 0.118 * sway;
+    const tilt = (seated ? 0.096 : 0) + 0.04 * stride + 0.62 * bend + 0.012 * idle;
+    const twist = carrying ? 0 : 0.118 * sway + 0.075 * gesture;
+    if (carrying) this.put(this.parcels, place(0, hip + 0.218, 0.322, 1, 1, 1), white);
     const sin = Math.sin(tilt), cos = Math.cos(tilt);
-    this.put(this.coats[Math.floor(rand(id, 6) * this.coats.length)], place(0, hip, 0, 1, 1, 1, twist, tilt), top);
-    this.put(this.heads[Math.floor(rand(id, 7) * this.heads.length)], place(0, hip + 0.635 * cos, 0.635 * sin, 1, 1, 1, 0.08 * idle, pose.looking > 0 ? 0.39 : 0.42 * bend), face);
-    this.shadows.setMatrixAt(this.shadows.count++, place(x, y + 0.018, z, 0.46, 1, 0.39 + 0.22 * stride, yaw));
+    this.put(this.coats[seated ? 3 : Math.floor(rand(id, 6) * this.coats.length)], place(0, hip, 0, 1, 1, 1, twist, tilt), top);
+    this.put(this.heads[Math.floor(rand(id, 7) * this.heads.length)], place(0, hip + 0.635 * cos, 0.635 * sin, 1, 1, 1, 0.08 * idle + (pose.glance ?? 0), pose.looking > 0 ? 0.39 : 0.42 * bend + gesture * 0.1), face);
+    this.shadows.setMatrixAt(this.shadows.count++, place(x + (seated ? Math.sin(yaw)*0.4 : 0), y + foot + 0.018, z + (seated ? Math.cos(yaw)*0.4 : 0), 0.46, 1, 0.39 + 0.22 * stride, yaw));
 
     for (let s = -1; s <= 1; s += 2) {
       // The planted foot travels back linearly. The other swings forward, clearing the pavement.
       const lift = Math.max(0, Math.cos(phase) * s) * stride;
-      const az = Math.asin(Math.sin(phase) * s) / STRIDE * stride + s * 0.36 * bend;
-      const ay = 0.084 + 0.105 * lift;
+      const az = seated ? 0.43 / height : Math.asin(Math.sin(phase) * s) / STRIDE * stride + s * 0.36 * bend;
+      const ay = 0.084 + 0.105 * lift + foot / height;
       const h = hip - ay, len = Math.hypot(h, az);
       const knee = Math.sqrt(Math.max(0, 0.404 ** 2 - len ** 2 / 4)) / len;
-      const ky = (hip + ay) / 2 + az * knee, kz = az / 2 + h * knee;
+      const ky = seated ? hip : (hip + ay) / 2 + az * knee, kz = seated ? 0.41 : az / 2 + h * knee;
       const lx = 0.099 * s;
       this.link(this.legs, pants, lx, hip, 0, lx, ky, kz);
       this.link(this.legs, pants, lx, ky, kz, lx, ay, az);
@@ -221,13 +239,16 @@ export class Figures {
       const sx = s * 0.212, sy = hip + 0.418 * cos, sz = 0.418 * sin - sx * twist;
       const swing = s * sway;
       const hx = s * 0.264, hy = sy - 0.577 + 0.046 * swing ** 2, hz = sz + 0.062 - 0.218 * swing;
-      this.target.set(hx, hy, hz);
+      const talk = s === (id % 2 ? 1 : -1) ? gesture : 0;
+      this.target.set(hx + s*0.047*talk, hy + 0.55*talk, hz + 0.31*talk);
+      if (seated) this.target.set(s * 0.132, hip + 0.142, 0.28);
+      if (carrying) this.target.set(s * 0.196, hip + 0.137, 0.32);
       if (fishing) this.target.set(s * 0.038, (1.245 + 0.023 * s) / height, (0.38 + 0.036 * s) / height);
       if (s > 0 && hand) {
         this.v.copy(hand).applyMatrix4(this.inverse.copy(this.root).invert());
         this.target.lerp(this.v, bend);
       }
-      const ex = s * 0.268, ey = (sy + this.target.y) / 2 - (fishing ? 0.204 : 0), ez = (sz + this.target.z) / 2 - 0.074;
+      const ex = s * 0.268, ey = (sy + this.target.y) / 2 - (fishing ? 0.204 : seated || carrying ? 0.115 : 0.19*talk), ez = (sz + this.target.z) / 2 - 0.074;
       this.link(this.sleeves, top, sx, sy, sz, ex, ey, ez);
       this.link(this.sleeves, top, ex, ey, ez, this.target.x, this.target.y, this.target.z);
       this.put(this.hands, place(this.target.x, this.target.y, this.target.z, 0.056, 0.079, 0.061), face);

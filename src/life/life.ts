@@ -11,6 +11,7 @@ import type { Mover } from "./mover";
 import { Path, rnd } from "./path";
 import type { WalkSpace } from "./walks";
 import { Crossings } from "./crossings";
+import type { Furniture } from "../world/furniture";
 import { People } from "./people";
 import { audio } from "../audio/audio";
 import { RoadSpace } from "./roadSpace";
@@ -29,7 +30,7 @@ export class Life {
   readonly movers: Mover[];
   private t = 0;
 
-  constructor(idx: CityIndex, profiles: RoadProfile[], material: THREE.Material, tier: Tier, catUrl: string, space: WalkSpace, terrain: (x: number, z: number) => number, isLand?: (x: number, z: number) => boolean, occupied?: (x: number, z: number, r: number) => boolean, ground?: (x: number, z: number) => number, readonly traffic = new RoadSpace()) {
+  constructor(idx: CityIndex, profiles: RoadProfile[], material: THREE.Material, tier: Tier, catUrl: string, space: WalkSpace, terrain: (x: number, z: number) => number, isLand?: (x: number, z: number) => boolean, occupied?: (x: number, z: number, r: number) => boolean, ground?: (x: number, z: number) => number, readonly traffic = new RoadSpace(), furniture?: Furniture) {
     const k = DENSITY[tier.name];
     this.ferries = new Ferries(idx, material, isLand);
     const sound = (name: "tram" | "beep", at: THREE.Vector3) => audio.play(name, at);
@@ -39,7 +40,7 @@ export class Life {
     let walkKm = 0;
     for (const p of profiles) if ((p.c === ROAD.ped || p.c === ROAD.steps || p.c === ROAD.street) && p.total > 12) walkKm += p.total / 1000;
     const crossings = new Crossings(idx.crossings ?? [], traffic, space, ground ?? terrain, occupied);
-    this.people = new People(profiles, idx.hotspots, idx.piers ?? [], material, Math.min(14000, Math.round(walkKm * 30 * k)), tier, space, occupied, ground, crossings);
+    this.people = new People(profiles, idx.hotspots, idx.piers ?? [], material, Math.min(14000, Math.round(walkKm * 30 * k)), tier, space, occupied, ground, crossings, furniture);
     const centres: [number, number][] = [];
     for (let i = 0; i < (idx.piers ?? []).length; i += 2) centres.push([idx.piers[i] / 10, idx.piers[i + 1] / 10]);
     this.gulls = new Gulls(centres.length ? centres : [[0, 0]], this.ferries.boats.filter((b) => b.kind !== "motor").map((b) => b.mesh), Math.round((centres.length ? 200 : 0) * k)); // (gulls follow the ferries: none inland)
@@ -74,6 +75,6 @@ export class Life {
     this.cars.update(dt, badem, camera, Math.min(1050, tier.rLite), view, riding);
     this.people.update(dt, camera, badem);
     this.gulls.update(dt, this.t, badem ?? camera);
-    this.cats?.update(dt, camera);
+    this.cats?.update(dt, camera, badem);
   }
 }

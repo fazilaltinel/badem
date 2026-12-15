@@ -3,7 +3,9 @@
 import * as THREE from "three";
 import type { RoadProfile } from "../world/ground";
 import type { HotspotData } from "../world/data";
-import { Builder } from "../world/geom";
+import type { Furniture } from "../world/furniture";
+import { Residents } from "./residents";
+import { Builder, rand } from "../world/geom";
 import { CYL, place } from "../world/shapes";
 import type { Tier } from "../engine/quality";
 import type { Crossings } from "./crossings";
@@ -16,9 +18,32 @@ const C = (h: string) => new THREE.Color(h);
 const NEAR = 70;
 const ROAD = { main: 0, street: 1, ped: 3, steps: 4 };
 interface Pet { x: number; z: number; yaw: number; cx: number; cy: number; cz: number; cyaw: number; ph: number; t: number; wait: number; bend: number; stroke: number; side0: number }
-interface Walker { bridge?: boolean; home?: number; fishing?: boolean; x?: number; z?: number; hx?: number; hz?: number; dodge?: number; stuck?: number; kerb?: number; noticed?: boolean; pet?: Pet; sideBack?: number; path: Path; s: number; s0: number; s1: number; dir: 1 | -1; speed: number; side: number; pause: number; phase: number; still: boolean; yaw: number; looking: number }
+interface Walker {
+  chat?: { delay: number; period: number }; gesture?: number; carrying?: boolean;
+  bridge?: boolean; home?: number; fishing?: boolean; x?: number; z?: number; hx?: number; hz?: number; dodge?: number; stuck?: number; kerb?: number; noticed?: boolean; pet?: Pet; sideBack?: number; path: Path; s: number; s0: number; s1: number; dir: 1 | -1; speed: number; side: number; pause: number; phase: number; still: boolean; yaw: number; looking: number }
 
 const HAND = new THREE.Vector3(0.22, 0, 0.56);
+
+// Reserve standing room during population, including where several paths meet.
+class Spacing {
+  private cells = new Map<number, THREE.Vector3[]>();
+
+  free(p: THREE.Vector3) {
+    const key = Math.floor(p.x)*65536 + Math.floor(p.z);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const list = this.cells.get(key + i*65536 + j);
+      if (list) for (const other of list) if (other.distanceToSquared(p) < 0.76**2) return false;
+    }
+    return true;
+  }
+
+  add(p: THREE.Vector3) {
+    const key = Math.floor(p.x)*65536 + Math.floor(p.z);
+    let list = this.cells.get(key);
+    if (!list) this.cells.set(key, list = []);
+    list.push(p.clone());
+  }
+}
 
 /** Something on the ground walkers step round, and nudge aside if they cannot. */
 export interface Obstacle { x: number; y: number; z: number; r: number; nudge(dx: number, dz: number): void }
@@ -34,13 +59,16 @@ export class People {
   private p = new THREE.Vector3();
   private d = new THREE.Vector3();
   private frame = 0;
+  private time = 0;
+  private residents?: Residents;
   /** the people stroking Badem: whether they are at it, where the hand and the head are */
   readonly petters: { stroking: boolean; hand: THREE.Vector3; head: THREE.Vector3 }[] = [];
   /** how Badem is (set by the game each frame): where a hand strokes her depends on it */
   catPose: "sit" | "lie" | "stand" = "sit";
   private petting: Walker[] = [];
 
-  constructor(profiles: RoadProfile[], hotspots: HotspotData[], piers: number[], material: THREE.Material, count: number, tier: Tier, private space: WalkSpace, occupied: (x: number, z: number, r: number) => boolean = () => false, private ground?: (x: number, z: number) => number, private crossings?: Crossings) {
+  constructor(profiles: RoadProfile[], hotspots: HotspotData[], piers: number[], material: THREE.Material, count: number, tier: Tier, private space: WalkSpace, occupied: (x: number, z: number, r: number) => boolean = () => false, private ground?: (x: number, z: number) => number, private crossings?: Crossings, private furniture?: Furniture) {
+    if (furniture) this.residents = new Residents(furniture, space, ground);
     const r = rnd(1001);
     const runs = space.takeRoutes();
     const usable = profiles.filter(p => p.c === ROAD.ped && p.total > 12);
@@ -65,6 +93,7 @@ export class People {
       while (lo < hi) { const m = (lo + hi) >> 1; if (sums[m] <= x) lo = m + 1; else hi = m; }
       return runs[lo];
     };
+    const spacing = new Spacing();
     for (let i = 0; i < count && runs.length; i++) {
       const { path, prof, start, length, side: home } = pick();
       const span = Math.min(length, 40 + r() * 120);
@@ -72,9 +101,23 @@ export class People {
       const spread = home && prof.c === ROAD.ped ? Math.max(0.6, prof.hw - 3.5) : home ? 0.6 : prof.hw * 1.4;
       const side = home + (r() - 0.5) * (prof.hero ? 1.2 : spread);
       const kerb = prof.hero ? prof.hw + 0.4 : prof.c === ROAD.ped ? 2 : Math.abs(home) - 0.45;
-      this.walkers.push({ path, home, bridge: prof.bridge, s0, s1: s0 + span, s: s0 + r() * span, dir: r() < 0.5 ? 1 : -1, speed: 1.0 + r() * 0.5, side, pause: 0, phase: r() * 10, still: false, yaw: 0, looking: 0, ...(home ? { kerb } : {}) });
+      const carrying = !prof.bridge && !!home && !!(prof.hero || prof.c === ROAD.ped || prof.c <= 1) && rand(i, 23) < 0.065;
+      const w: Walker = { path, home, carrying, bridge: prof.bridge, s0, s1: s0 + span, s: s0 + r() * span,
+        dir: r() < 0.5 ? 1 : -1, speed: 1.0 + r() * 0.5, side, pause: 0, phase: r() * 10, still: false,
+        yaw: 0, looking: 0, ...(home ? { kerb } : {}) };
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (attempt) w.s = s0 + rand(i, attempt) * span;
+        path.sample(w.s, this.p, this.d);
+        this.p.x -= this.d.z * side;
+        this.p.z += this.d.x * side;
+        if (!spacing.free(this.p) || occupied(this.p.x, this.p.z, 0.32)) continue;
+        if (!space.clear(this.p.x, this.p.y, this.p.z, prof.bridge)) continue;
+        spacing.add(this.p);
+        this.walkers.push(w);
+        break;
+      }
     }
-    if (runs.length) this.addGroups(pick, Math.round(count / 11), r);
+    if (runs.length) this.addGroups(pick, Math.round(count / 11), r, spacing);
     this.addFishermen(usable, profiles, hotspots, r);
     // simit carts at the sights (not the solemn ones, and never within their grounds) and the piers
     const calm = hotspots.filter((h) => h.calm);
@@ -95,7 +138,7 @@ export class People {
     let best = -1, bd = 2.8 * 2.8;
     for (let i = 0; i < this.walkers.length; i++) {
       const w = this.walkers[i];
-      if (w.still || w.pet || w.x === undefined) continue;
+      if (w.still || w.pet || w.carrying || w.x === undefined) continue;
       const dx = cx - w.x, dz = cz - w.z!, d2 = dx * dx + dz * dz;
       if (d2 > bd || d2 < 0.16) continue;
       // (it sees her: she is not behind it, unless it is already looking at her)
@@ -171,12 +214,12 @@ export class People {
   }
 
   /** Little groups standing and chatting (2–4 people facing each other), mostly on footways and squares. */
-  private addGroups(pick: () => Walk, n: number, r: () => number) {
+  private addGroups(pick: () => Walk, n: number, r: () => number, spacing: Spacing) {
     for (let g = 0; g < n; g++) {
       const { path, prof, start, length, side } = pick();
       const sc = start + 2 + r() * (length - 4);
       const sideC = side ? side + Math.sign(side) * (prof.hero ? 0 : 0.55) : (r() - 0.5) * prof.hw;
-      const group: Walker[] = [];
+      const group: Walker[] = [], spots: THREE.Vector3[] = [];
       const m = 2 + Math.floor(r() * 3), rad = 0.45 + m * 0.08, a0 = r() * Math.PI * 2;
       for (let j = 0; j < m; j++) {
         const a = a0 + (j / m) * Math.PI * 2 + (r() - 0.5) * 0.4;
@@ -185,10 +228,18 @@ export class People {
         const s = sc + ca;
         path.sample(s, this.p, this.d);
         const off = sideC + sa;
-        if (!this.space.clear(this.p.x - this.d.z * off, this.p.y, this.p.z + this.d.x * off, prof.bridge)) break;
-        group.push({ path, bridge: prof.bridge, s0: s, s1: s, s, dir: 1, speed: 0, side: off, pause: 0, phase: r() * 10, still: true, yaw, looking: 0 });
+        const x = this.p.x - this.d.z * off, z = this.p.z + this.d.x * off;
+        if (!this.space.clear(x, this.p.y, z, prof.bridge) || this.furniture?.occupied(x, z, 0.48)) break;
+        const spot = new THREE.Vector3(x, this.p.y, z);
+        if (!spacing.free(spot) || spots.some(p => p.distanceToSquared(spot) < 0.76**2)) break;
+        spots.push(spot);
+        const chat = { delay: a0 + j * 2.6, period: m * 2.6 };
+        group.push({ chat, path, bridge: prof.bridge, s0: s, s1: s, s, dir: 1, speed: 0, side: off, pause: 0, phase: r() * 10, still: true, yaw, looking: 0 });
       }
-      if (group.length === m) this.walkers.push(...group);
+      if (group.length === m) {
+        for (const spot of spots) spacing.add(spot);
+        this.walkers.push(...group);
+      }
     }
   }
 
@@ -317,7 +368,7 @@ export class People {
    * the least swerve. It slows or falls in behind when it cannot pass yet; head-on pairs with no room
    * squeeze past slowly instead of both waiting. Returns the pace (1 free … 0).
    */
-  private avoid(w: Walker, i: number, dt: number, badem: THREE.Vector3 | null): number {
+  private avoid(w: Walker, i: number, dt: number, badem: THREE.Vector3 | null, near: boolean): number {
     if (w.x === undefined || w.hx === undefined) return 1;
     const hx = w.hx, hz = w.hz!;
     // the path's own sideways (side and dodge are measured along it)
@@ -333,6 +384,17 @@ export class People {
       list.push({ ahead, lat, clear, rel });
     };
     if (badem) add(badem.x, badem.z, 0.75);
+    if (near && this.residents) for (const o of this.residents.waiting) add(o.x, o.z, 0.64);
+    if (near) this.furniture?.nearby(w.x, w.z!, 4.5, p => {
+      if (p.kind === "shelter" || p.kind === "bench") {
+        const half = p.kind === "bench" ? 0.61 : 1.39;
+        const a = Math.cos(p.yaw)*half, b = -Math.sin(p.yaw)*half;
+        const gap = p.kind === "bench" ? 0.79 : 1.1;
+        add(p.x, p.z, gap);
+        add(p.x+a, p.z+b, gap);
+        add(p.x-a, p.z-b, gap);
+      } else add(p.x, p.z, p.kind === "kiosk" ? 1.7 : p.kind === "planter" || p.kind === "tea" ? 1.18 : 0.55);
+    });
     for (const o of this.obs) if (Math.abs(o.x - w.x) < 3 && Math.abs(o.z - w.z!) < 3) add(o.x, o.z, o.r + 0.32);
     const cx = Math.floor(w.x / 2), cz = Math.floor(w.z! / 2);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
@@ -391,7 +453,9 @@ export class People {
 
   update(dt: number, camera: THREE.Vector3, badem: THREE.Vector3 | null) {
     this.frame++;
+    this.time += dt;
     this.figures.start(camera, dt);
+    this.residents?.update(dt, camera, badem, this.figures);
     // who is where near the camera (last frame), in 2 m cells: walkers look ahead for others and for her
     const grid = this.grid;
     grid.clear();
@@ -411,21 +475,22 @@ export class People {
         if (Math.abs(d) < 0.05) { w.side = w.sideBack; w.sideBack = undefined; } else w.side += Math.sign(d) * Math.min(Math.abs(d), 0.6 * dt);
       }
       // (where it was last drawn decides how often to bother: far away, now and then; very far, rarely)
-      const dist = w.x === undefined ? 0 : Math.hypot(w.x - camera.x, w.z! - camera.z);
-      const far = dist > 300;
-      if (far && (i + this.frame) % (dist > 900 ? 24 : 8)) continue;
-      const step = far ? dt * 8 : dt;
+      const d2 = w.x === undefined ? 0 : (w.x - camera.x)**2 + (w.z! - camera.z)**2;
+      const far = d2 > 300**2;
+      const period = d2 > 900**2 ? 24 : far ? 8 : 1;
+      if (far && (i + this.frame) % period) continue;
+      const step = dt * period;
       let walking = !w.still;
       // stop and look at Badem when she is close (now and then: not every walker that passes her)
       // (each passer-by decides once as they come near her, and only about one in five stops)
-      if (badem && w.x !== undefined && !w.still) {
+      if (badem && w.x !== undefined && !w.still && !far) {
         const bd = Math.hypot(badem.x - w.x, badem.z - w.z!);
         if (bd > 6) w.noticed = false;
         else if (!w.noticed && bd < 3.2) { w.noticed = true; if (Math.random() < 0.2) w.looking = 1.5; }
       }
       if (w.looking > 0) { w.looking -= step; walking = false; }
       // keep clear of the people ahead and of her: step aside to pass, slow when boxed in
-      const pace = !far && walking ? this.avoid(w, i, dt, badem) : 1;
+      const pace = !far && walking ? this.avoid(w, i, dt, badem, d2 < NEAR**2) : 1;
       // held up for long (a jam it cannot get through): it gives up and goes back the way it came
       w.stuck = walking && pace < 0.1 ? (w.stuck ?? 0) + dt : 0;
       if (w.stuck > 3) { w.dir = (w.dir * -1) as 1 | -1; w.pause = 0.5 + Math.random(); w.stuck = 0; }
@@ -476,6 +541,11 @@ export class People {
         if (d < min && Math.abs(o.y - this.p.y) < 0.8) o.nudge((dx / (d || 1)) * (min - d), (dz / (d || 1)) * (min - d));
       }
       let yaw = w.still ? Math.atan2(this.d.x, this.d.z) + w.yaw : Math.atan2(this.d.x * w.dir, this.d.z * w.dir);
+      if (w.chat && d2 < NEAR**2) {
+        const beat = (this.time + w.chat.delay) % w.chat.period;
+        w.gesture = beat > 2 ? 0 : Math.sin(beat*Math.PI/2) * (0.81 + 0.19*Math.sin(beat*7));
+      }
+      if (w.carrying && w.pause > 0) yaw = Math.atan2(this.d.x, this.d.z) - Math.sign(w.side)*Math.PI/2;
       if (w.looking > 0 && badem) yaw = Math.atan2(badem.x - px, badem.z - pz);
       this.figures.draw(i, px, this.p.y, pz, yaw, w, walking ? Math.min(1, pace * 2) : 0);
     }
