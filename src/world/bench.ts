@@ -1,5 +1,24 @@
 import * as THREE from "three";
 import type { Builder } from "./geom";
+import type { RoadProfile } from "./ground";
+
+// A seat can be clear at its centre while one end sticks across a junction.
+export function pathClearance(paths: Pick<RoadProfile, "hw" | "pts">[], trees: [number, number][]) {
+  const segments = paths.flatMap(p => p.pts.slice(1).map(([x, z], i) => {
+    const [a, b] = p.pts[i], dx = x - a, dz = z - b;
+    return { a, b, dx, dz, length2: dx * dx + dz * dz || 1, r: p.hw + 0.34 };
+  }));
+  function open(x: number, z: number) {
+    for (const [a, b] of trees) if ((x - a) ** 2 + (z - b) ** 2 < 0.85 ** 2) return false;
+    for (const { a, b, dx, dz, length2, r } of segments) {
+      const u = Math.max(0, Math.min(1, ((x - a) * dx + (z - b) * dz) / length2));
+      if ((x - a - u * dx) ** 2 + (z - b - u * dz) ** 2 < r * r) return false;
+    }
+    return true;
+  }
+  return (x: number, z: number, dx: number, dz: number, half: number) =>
+    open(x, z) && (!half || (open(x + dx * half, z + dz * half) && open(x - dx * half, z - dz * half)));
+}
 
 /** Slats in a cast-iron frame. Collision stays a single flat seat for Badem's paws. */
 export function bench(b: Builder, x: number, y: number, z: number, fx: number, fz: number, width: number, wood: THREE.Color, iron: THREE.Color) {

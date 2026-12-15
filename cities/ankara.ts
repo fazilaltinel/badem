@@ -62,6 +62,11 @@ export const ankara: CityConfig = {
   restored: [[[39.9436, 32.8562], [39.9472, 32.8562], [39.9472, 32.8614], [39.9436, 32.8614]]],
   // Kuğulu Park: Tunalı Hilmi Bey on his pedestal at the north entrance, the paved plaza with its kiosks and the
   // taxi rank, the pond with its fountains, fence and swan houses
+  planting: [
+    { name: "Kuğulu Park", mix: ["plane", "broad", "poplar", "plane", "judas", "broad", "plane", "broad"], willows: true, spacing: 7 },
+    // The valley's mapped woods surround large grassy clearings.
+    { name: "Seğmenler Parkı", mix: ["broad", "pine", "broad", "plane", "pine"], openLawns: true },
+  ],
   parks: [{
     // Ulus: the old centre's shopping streets, a shop under a sign in every front
     id: "ulus", name: "",
@@ -108,5 +113,6 @@ export const ankara: CityConfig = {
     { id: "genclik", name: { tr: "Gençlik Parkı", en: "Gençlik Park" }, at: { tr: "Gençlik Parkı'nda", en: "in Gençlik Park" }, note: { tr: "Havuzlu cumhuriyet parkı", en: "A Republic-era park with a pool" }, lat: 39.9366, lon: 32.8497, dist: 380, pitch: 30, heading: 330 },
     { id: "kugulu", name: { tr: "Kuğulu Park", en: "Swan Park" }, at: { tr: "Kuğulu Park'ta", en: "at Swan Park" }, note: { tr: "Kuğuların havuzu", en: "The swans' pond" }, lat: 39.9016, lon: 32.8607, dist: 300, pitch: 28, heading: 180 },
     { id: "atakule", name: { tr: "Atakule", en: "Atakule" }, at: { tr: "Atakule'de", en: "at Atakule" }, note: { tr: "125 metrelik kule, 1989", en: "125 m tower, 1989" }, lat: 39.8858, lon: 32.8557, dist: 480, pitch: 22, heading: 200 },
+    { id: "segmenler", name: { tr: "Seğmenler Parkı", en: "Seğmenler Park" }, lat: 39.8961, lon: 32.86231, dist: 250, pitch: 36, heading: 155 },
   ],
 };

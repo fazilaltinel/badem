@@ -2,6 +2,7 @@
 import type { OsmElement } from "./fetch";
 import { simplify, type Projection } from "./geo";
 import { toLine } from "./osm";
+import { TREE } from "../src/world/flora";
 
 // Keep in sync with src/world/roads.ts
 export const ROAD_CLASS = { main: 0, street: 1, service: 2, ped: 3, steps: 4, tram: 5, rail: 6 } as const;
@@ -81,17 +82,22 @@ export function buildRoads(proj: Projection, els: OsmElement[], box?: Box): Road
   return out;
 }
 
-export function buildTrees(proj: Projection, els: OsmElement[]): [number, number][] {
-  const out: [number, number][] = [];
+export function buildTrees(proj: Projection, els: OsmElement[]): [number, number, number][] {
+  const out: [number, number, number][] = [];
   for (const el of els) {
     const t = el.tags ?? {};
-    if (el.type === "node" && t.natural === "tree" && el.lat != null && el.lon != null) out.push([(el.lon - proj.lon) * proj.kx, -(el.lat - proj.lat) * proj.kz]);
+    if (t.natural !== "tree" && t.natural !== "tree_row") continue;
+    const genus = t.genus || t.species?.split(" ")[0];
+    const kind = genus === "Platanus" ? TREE.plane : genus === "Populus" ? TREE.poplar :
+      genus === "Cupressus" ? TREE.cypress : t.leaf_type === "palm" ? TREE.palm :
+      t.leaf_type === "needleleaved" || genus === "Pinus" ? TREE.pine : TREE.broad;
+    if (el.type === "node" && t.natural === "tree" && el.lat != null && el.lon != null) out.push([(el.lon - proj.lon) * proj.kx, -(el.lat - proj.lat) * proj.kz, kind]);
     if (el.type === "way" && t.natural === "tree_row") {
       const l = toLine(proj, el);
       for (let i = 1; i < l.length; i++) {
         const [ax, az] = l[i - 1], [bx, bz] = l[i];
         const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 7));
-        for (let k = 0; k < n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+        for (let k = 0; k < n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, kind]);
       }
     }
   }

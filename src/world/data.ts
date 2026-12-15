@@ -45,6 +45,8 @@ export interface CityIndex {
   parks?: { id: string; ring: number[]; plaza: number; rows?: { set: string; fronts: number[]; line?: number[] }[]; beds?: number[][]; monument?: { kind: "almanCesmesi"; x: number; z: number }; pond?: { fence: "picket" | "hoop"; jets: "centre" | "ring"; houses?: boolean }; lamps?: "double" | "single"; paving?: "hippodrome" | "hacibayram"; posts?: { x: number; z: number; bearing: number; style?: "brown"; plates: [string, "up" | "left" | "right", string?][] }[]; monuments?: { kind: "cistern" | "waterTower" | "atm" | "booth" | "palace" | "tramStop" | "republic" | "tunel" | "gsGate" | "akm" | "flagpole" | "stAntoine" | "cicekPasaji" | "taksimMosque" | "galataSquare" | "flagLine" | "geziTerrace" | "maksem"; x: number; z: number; bearing: number; name?: string; line?: number[] }[]; tramLamps?: number[][]; kiosks: { x: number; z: number; yaw: number }[]; taxi?: { x: number; z: number; cars: number[] }; statue?: { x: number; z: number; bearing: number; name: string; lines: string[] } }[];
   plate?: { bg: string; fg: string; band: string; bandFg: string; oneLine?: boolean; post?: string };
   trees: number[];
+  /** Low planting beneath park trees, x and z in decimetres. */
+  shrubs?: number[];
   ferries: { name: string; p: number[] }[];
   outer?: {
     x0: number; z0: number; cell: number; w: number; h: number;

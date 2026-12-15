@@ -3,6 +3,8 @@
 import * as THREE from "three";
 import type { CityIndex } from "../world/data";
 import type { TileManager } from "../world/tiles";
+import { forms, plantSeed } from "../world/flora";
+import { rand } from "../world/geom";
 
 const SIZE = 512, WIDTH = 128, STEP = 16;
 
@@ -103,8 +105,10 @@ export class GroundLight {
     for (let i = 0; i < trees.length; i += 3) {
       const tx = trees[i] / 10, tz = trees[i + 1] / 10;
       if (Math.abs(tx - x) > 80 || Math.abs(tz - z) > 80) continue;
-      const kind = trees[i + 2], radius = kind === 1 ? 1.25 : 2.9;
-      const h = kind === 2 || kind === 3 ? 7.5 : 5;
+      const [trunk, lift, w] = forms[trees[i + 2]];
+      const seed = plantSeed(trees[i], trees[i + 1]), age = rand(seed, 1);
+      const radius = w * (0.69 + age * 0.57);
+      const h = (trunk + lift) * (0.76 + age * 0.33 + rand(seed, 2) * 0.18);
       const cx = tx + sx * h, cz = tz + sz * h;
       c.moveTo(cx + radius, cz);
       c.ellipse(cx, cz, radius, radius * 1.12, 0, 0, 2 * Math.PI);

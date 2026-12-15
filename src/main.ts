@@ -407,7 +407,7 @@ async function main() {
       if (heroes) { releaseAfterUpload(heroes.group); scene.add(heroes.group); heroGroup = heroes.group; g.addStatic(heroes.collision); }
     },
     () => {
-      const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles, light, roads.lanes) : null;
+      const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles, light, roads.lanes, ponds.ponds) : null;
       if (parks) { releaseAfterUpload(parks.group); scene.add(parks.group); parkGroup = parks; g.addStatic(parks.collision); }
     },
     () => { dressing = new Dressing(idx, roads.profiles, roads.lanes, facade, quality.tier, walks, ground.height); scene.add(dressing.group); g.addStatic(dressing.collision); },

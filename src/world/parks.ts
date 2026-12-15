@@ -5,7 +5,7 @@ import * as THREE from "three";
 import type { GroundLight } from "../engine/groundLight";
 import type { CityIndex, Terrain } from "./data";
 import type { Lanes } from "./lanes";
-import type { RoadProfile } from "./ground";
+import { bankLine, type Pond, type RoadProfile } from "./ground";
 import { Builder, rand, solidGeometry } from "./geom";
 import { CYL, OCT, place } from "./shapes";
 import { pointIn } from "./footprint";
@@ -13,7 +13,8 @@ import { drawFlag, drawPlate } from "./hero";
 import { Quads, tex } from "./atlas";
 import { displayBase, Storefronts } from "./storefront";
 import { akmBuilding, almanCesmesi, atmPavilion, bigFlagpole, boothWithBed, cicekPasaji, maksem, cisternEntrance, galatasarayGate, ibrahimPasaPalace, republicMonument, stAntoine, taksimMosque, tramStop, tunaliHilmiStatue, tunelLattice, waterTower } from "./monuments";
-import { bench } from "./bench";
+import { bench, pathClearance } from "./bench";
+import { fountain, swanHouse } from "./pondDetails";
 
 const C = (h: string) => new THREE.Color(h);
 const PARASOL = ["#f4f1e8", "#b3202a", "#2f5d8a", "#e8e2d0"].map((h) => new THREE.Color(h));
@@ -27,7 +28,7 @@ export class Parks {
   /** solid pieces (fence, kiosks, benches, statue, taxis) for Badem */
   readonly collision = new THREE.BufferGeometry();
 
-  constructor(idx: CityIndex, private t: Terrain, profiles: RoadProfile[], private light: GroundLight, private lanes: Lanes) {
+  constructor(idx: CityIndex, private t: Terrain, profiles: RoadProfile[], private light: GroundLight, private lanes: Lanes, private waters: Pond[]) {
     const solid = new Builder({ col: false, wall: false, pat: false }) // (collision only: positions);
     for (const pk of idx.parks ?? []) this.build(pk, idx, profiles, solid);
     this.shopWalls.clear();
@@ -41,23 +42,21 @@ export class Parks {
     const inPark = (x: number, z: number) => ring.length > 2 && pointIn(x, z, ring);
     const both = (f: (b: Builder) => void) => { f(col); f(solid); };
     const flagQ = new Quads(), pennQ = new Quads();
-    const hoop = pk.pond?.fence === "hoop", ringJets = pk.pond?.jets === "ring", houses = pk.pond ? !!pk.pond.houses : true;
+    const hoop = pk.pond?.fence === "hoop", ringJets = pk.pond?.jets === "ring";
 
     // ---- the pond(s) inside the park
-    const ponds = (idx.ponds ?? []).map((pd) => { const r: [number, number][] = []; for (let i = 0; i < pd.p.length; i += 2) r.push([pd.p[i] / 10, pd.p[i + 1] / 10]); return r; })
-      .filter((r) => r.length > 2 && inPark(r[0][0], r[0][1]));
-    const wet = (x: number, z: number) => ponds.some((r) => pointIn(x, z, r));
-    for (const r of ponds) {
+    const ponds = this.waters.filter(pd => inPark(...pd.ring[0]));
+    const wet = (x: number, z: number) => ponds.some(pd => pointIn(x, z, pd.ring));
+    for (const { ring: r, y: wy, swans } of ponds) {
+      if (!pk.pond && !swans) continue;
+      const houses = pk.pond?.houses ?? swans;
       // the fence, a little out from the water's edge: pickets on two rails
-      const n = r.length;
-      let area = 0;
-      for (let i = 0; i < n; i++) { const [ax, az] = r[i], [bx, bz] = r[(i + 1) % n]; area += ax * bz - bx * az; }
-      const out = area > 0 ? -1 : 1; // (which side of each edge is outside)
+      const n = r.length, rail = bankLine(r, 0.45);
       for (let i = 0; i < n; i++) {
-        const [ax, az] = r[i], [bx, bz] = r[(i + 1) % n], len = Math.hypot(bx - ax, bz - az);
+        const A = rail[i], Bp = rail[(i + 1) % n];
+        const [ax, az] = A, [bx, bz] = Bp, len = Math.hypot(bx - ax, bz - az);
         if (len < 0.05) continue;
-        const dx = (bx - ax) / len, dz = (bz - az) / len, nx = -dz * out, nz = dx * out;
-        const o = 0.45, A = [ax + nx * o, az + nz * o], Bp = [bx + nx * o, bz + nz * o];
+        const dx = (bx - ax) / len, dz = (bz - az) / len;
         const mx = (A[0] + Bp[0]) / 2, mz = (A[1] + Bp[1]) / 2, y = t.height(mx, mz);
         solid.box(mx, y + 0.45, mz, dx, dz, len / 2 + 0.03, 0.45, 0.04, WOOD_D);
         if (hoop) {
@@ -76,10 +75,13 @@ export class Parks {
           continue;
         }
         for (const ry of [0.3, 0.62]) col.box(mx, y + ry, mz, dx, dz, len / 2 + 0.03, 0.035, 0.025, WOOD_D);
-        for (let s = 0.12; s < len; s += 0.22) {
+        const count = Math.max(1, Math.round(len / 0.22));
+        for (let j = 0; j < count; j++) {
+          const s = j * len / count;
           const px = A[0] + dx * s, pz = A[1] + dz * s;
-          col.box(px, t.height(px, pz) + 0.42, pz, dx, dz, 0.035, 0.42, 0.018, WOOD);
-          col.add(OCT, place(px, t.height(px, pz) + 0.86, pz, 0.03, 0.06, 0.02, Math.atan2(dx, dz)), WOOD);
+          const post = j === 0 || j % 9 === 0;
+          const half = post ? 0.46 : 0.415, w = post ? 0.055 : 0.035;
+          col.box(px, t.height(px, pz) + half, pz, dx, dz, w, half, post ? w : 0.018, post ? WOOD_D : WOOD, WOOD);
         }
       }
       // the middle of the water (the point farthest from its shore) for the big jet, two small ones either side
@@ -99,7 +101,6 @@ export class Parks {
       inner.sort((a, b) => b.d - a.d);
       const mid = inner[0];
       if (mid) {
-        const wy = t.height(mid.x, mid.z) + 0.05;
         if (ringJets) {
           // a tall jet in the middle and a ring of smaller ones round it, leaning in
           this.jet(mid.x, wy, mid.z, 5.0, 0.26);
@@ -114,16 +115,7 @@ export class Parks {
         const near = houses ? inner.filter((p) => p.d > 1.4 && p.d < 2.4) : [];
         const homes: { x: number; z: number }[] = [];
         for (const p of near) if (homes.length < 3 && homes.every((h) => Math.hypot(h.x - p.x, h.z - p.z) > 12)) homes.push(p);
-        for (const [k, h] of homes.entries()) {
-          const yaw = rand(k, 9) * Math.PI * 2, dx = Math.sin(yaw), dz = Math.cos(yaw);
-          col.box(h.x, wy + 0.12, h.z, dx, dz, 0.9, 0.12, 0.75, WOOD_D);         // its raft
-          col.box(h.x, wy + 0.65, h.z, dx, dz, 0.6, 0.42, 0.5, WOOD);            // the hut
-          col.box(h.x - dz * 0.51, wy + 0.5, h.z + dx * 0.51, dx, dz, 0.2, 0.25, 0.01, C("#2a1c12")); // its door
-          for (const sg of [-1, 1]) { // the gabled roof, two sloping boards
-            const rx = h.x + dz * sg * 0.28, rz = h.z - dx * sg * 0.28;
-            col.add(new THREE.BoxGeometry(1, 1, 1), new THREE.Matrix4().compose(new THREE.Vector3(rx, wy + 1.22, rz), new THREE.Quaternion().setFromEuler(new THREE.Euler(sg * 0.65, Math.atan2(dx, dz), 0, "YXZ")), new THREE.Vector3(0.08, 0.75, 1.35)), C("#5a3a22"));
-          }
-        }
+        for (const h of homes) swanHouse(col, h.x, wy, h.z, Math.atan2(h.z - mid.z, mid.x - h.x));
       }
     }
 
@@ -377,6 +369,12 @@ export class Parks {
 
     // ---- along the paths in the park: benches, barrel bins, two-lantern lamps
     const paths = profiles.filter((p) => p.c === 3 && p.pts.some(([x, z]) => inPark(x, z)));
+    const trees: [number, number][] = [];
+    if (ring.length) for (let i = 0; i < idx.trees.length; i += 3) {
+      const x = idx.trees[i] / 10, z = idx.trees[i + 1] / 10;
+      if (inPark(x, z) && !wet(x, z)) trees.push([x, z]);
+    }
+    const clear = pathClearance(paths, trees);
     let k = 0;
     for (const p of paths) {
       for (let i = 1; i < p.pts.length; i++) {
@@ -391,7 +389,9 @@ export class Parks {
           if (this.lanes.contains(x, z, false, 0.9)) continue;
           const y = t.height(x, z), fx = -nx * side, fz = -nz * side; // (facing the path)
           const kind = k % 7;
-          if (kind === 0 || kind === 3 || kind === 5) {
+          const seat = kind === 0 || kind === 3 || kind === 5;
+          if (!clear(x, z, dx, dz, seat ? 0.85 : 0)) continue;
+          if (seat) {
             // a bench: green slats on two cast-iron sides, facing the path
             solid.box(x, y + 0.45, z, dx, dz, 0.85, 0.04, 0.22, BENCH);
             bench(col, x, y, z, fx, fz, 0.85, BENCH, IRON);
@@ -647,11 +647,6 @@ export class Parks {
     if (pk.paving && ring.length > 2) this.pave(ring, pk.paving);
 
     // ---- flags strung through the trees round the plaza and over the paths
-    const trees: [number, number][] = [];
-    for (let i = 0; i < idx.trees.length; i += 3) {
-      const x = idx.trees[i] / 10, z = idx.trees[i + 1] / 10;
-      if (inPark(x, z) && !wet(x, z)) trees.push([x, z]);
-    }
     const ropes: number[] = [...lineRopes];
     const used = new Set<number>();
     // (Kuğulu Park's, round its statue's plaza: not every park or square with trees has them)
@@ -830,19 +825,13 @@ export class Parks {
     }
   }
 
-  private jets: { mesh: THREE.Mesh; h: number; t: number }[] = [];
+  private jets: { mesh: THREE.Mesh; t: number }[] = [];
 
-  /** A fountain jet: a white column rising from the water, falling back in a wider plume. */
   private jet(x: number, y: number, z: number, h: number, r: number) {
-    const mat = new THREE.MeshLambertMaterial({ color: "#f4f8fb", transparent: true, opacity: 0.78, emissive: "#9fb4c4", emissiveIntensity: 0.25, depthWrite: false });
-    const g = new THREE.Group();
-    const column = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.35, r, h, 10, 1, true).translate(0, h / 2, 0), mat);
-    const plume = new THREE.Mesh(new THREE.ConeGeometry(r * 3.2, h * 0.55, 12, 1, true).translate(0, h * 0.72, 0), mat);
-    const foam = new THREE.Mesh(new THREE.CylinderGeometry(r * 3.4, r * 4, 0.25, 14).translate(0, 0.12, 0), mat);
-    g.add(column, plume, foam);
-    g.position.set(x, y, z);
-    this.group.add(g);
-    this.jets.push({ mesh: column, h, t: Math.random() * 10 });
+    const mesh = fountain(h, r);
+    mesh.position.set(x, y, z);
+    this.group.add(mesh);
+    this.jets.push({ mesh, t: rand(this.jets.length, 34) * 10 });
   }
 
   /** The jets breathe a little. */

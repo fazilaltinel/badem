@@ -14,6 +14,7 @@ import { buildTerrain, sample } from "./terrain";
 import { buildOuter } from "./outer";
 import { covers, fitPlan, modelPlan } from "./landmarks";
 import { fitStreets } from "./clearance";
+import { planting } from "./planting";
 import { terrainOf } from "../src/world/data";
 import { Lanes } from "../src/world/lanes";
 
@@ -67,7 +68,8 @@ console.log(`land polygons: ${land.length}, coast pieces: ${coast.length}`);
 
 // 2. ground texture
 const groundEls = [...osm.ground, ...osm.streets.filter((el) => el.tags?.man_made || (el.tags?.highway === "pedestrian" && el.tags?.area === "yes"))];
-const ground = paintGround(proj, box, land, groundEls, GROUND_RES);
+const parkNames = new Set(city.planting?.map(p => p.name));
+const ground = paintGround(proj, box, land, groundEls, GROUND_RES, parkNames);
 
 // 3. terrain: ground-only heights; land at least 1.6 m above the sea, sea pinned to that level
 const terrain = await buildTerrain(city, proj, box, 10);
@@ -86,18 +88,27 @@ for (let j = 0; j < terrain.h; j++) for (let i = 0; i < terrain.w; i++) {
   terrain.data[k] = ground.isLand(x, z) || (land.length && nearInlandWater(x, z) && land.some((r) => pointInRing(x, z, r))) ? Math.max(terrain.data[k], 1.6) : 1.6;
 }
 
-// terraces: squares levelled on a hillside (Hacı Bayram's), at one height inside their rings
-for (const tr of city.terraces ?? []) {
-  const r = tr.ring.map(([la, lo]) => project(proj, la, lo));
+// At small ornamental ponds the elevation grid follows the hillside straight
+// through the water. Level the bank and ease it back into the park paths.
+const parkRings = osm.ground.filter(e => e.tags?.name && parkNames.has(e.tags.name))
+  .flatMap(e => toPolys(proj, e).map(p => p.outer));
+const terraces = (city.terraces ?? []).map(tr => ({
+  ring: tr.ring.map(([la, lo]) => project(proj, la, lo)), height: tr.height, bank: 0,
+}));
+for (const { ring } of inlandWater) {
+  if (Math.abs(signedArea(ring)) < 20 || !parkRings.some(p => ring.every(([x, z]) => pointInRing(x, z, p)))) continue;
+  terraces.push({ ring, height: undefined, bank: terrain.cell });
+}
+for (const { ring: r, height, bank } of terraces) {
   const inside: number[] = [];
   for (let j = 0; j < terrain.h; j++) for (let i = 0; i < terrain.w; i++) {
     if (pointInRing(box.x0 + i * terrain.cell, box.z0 + j * terrain.cell, r)) inside.push(j * terrain.w + i);
   }
   if (!inside.length) continue;
-  const level = tr.height ?? inside.reduce((a, k) => a + terrain.data[k], 0) / inside.length;
+  const level = height ?? inside.reduce((a, k) => a + terrain.data[k], 0) / inside.length;
   for (const k of inside) terrain.data[k] = level;
   // round it, the ground eases back to the hillside over 30 m (one cell would be a ramp a path folds over)
-  const BLEND = 30;
+  const BLEND = bank ? 16 : 30;
   const dist = (x: number, z: number) => {
     let d = Infinity;
     for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
@@ -111,7 +122,7 @@ for (const tr of city.terraces ?? []) {
   for (let j = 0; j < terrain.h; j++) for (let i = 0; i < terrain.w; i++) {
     const x = box.x0 + i * terrain.cell, z = box.z0 + j * terrain.cell;
     if (pointInRing(x, z, r)) continue;
-    const d = dist(x, z);
+    const d = Math.max(0, dist(x, z) - bank);
     if (d >= BLEND) continue;
     const t = d / BLEND, w = t * t * (3 - 2 * t), k = j * terrain.w + i;
     terrain.data[k] = level + (terrain.data[k] - level) * w;
@@ -668,9 +679,11 @@ for (const el of [...osm.ground, ...osm.streets]) {
 const roadSegs = new Map<string, [number, number, number, number, number][]>();
 for (const r of roads) for (let i = 1; i < r.pts.length; i++) {
   const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i];
-  for (const [x, z] of [[ax, az], [(ax + bx) / 2, (az + bz) / 2], [bx, bz]]) {
+  const n = Math.ceil(Math.hypot(bx - ax, bz - az) / BLOCK) || 1;
+  const seg: [number, number, number, number, number] = [ax, az, bx, bz, r.w / 2 + 1];
+  for (let j = 0; j <= n; j++) {
+    const x = ax + (bx - ax) * j / n, z = az + (bz - az) * j / n;
     const k = `${Math.floor(x / BLOCK)},${Math.floor(z / BLOCK)}`, l = roadSegs.get(k);
-    const seg: [number, number, number, number, number] = [ax, az, bx, bz, r.w / 2 + 1];
     if (l) { if (l[l.length - 1] !== seg) l.push(seg); } else roadSegs.set(k, [seg]);
   }
 }
@@ -706,8 +719,10 @@ const carriageway = (x: number, z: number) => {
   }
   return false;
 };
-const trees: [number, number, number][] = buildTrees(proj, osm.ground).filter(inBox)
-  .filter(([x, z]) => !(inBuilding.get(`${Math.floor(x / BLOCK)},${Math.floor(z / BLOCK)}`) ?? []).some((r) => pointInRing(x, z, r))).map(([x, z]) => [x, z, 0]);
+const trees = buildTrees(proj, osm.ground).filter(([x, z]) => inBox([x, z]))
+  .filter(([x, z]) => !(inBuilding.get(`${Math.floor(x / BLOCK)},${Math.floor(z / BLOCK)}`) ?? []).some((r) => pointInRing(x, z, r)));
+const plantingPlan = planting(city, proj, osm.ground, ponds, (x, z) => inBox([x, z]) && !blocked(x, z, true));
+for (const [x, z] of trees) plantingPlan.remember(x, z);
 // scatter trees in parks (round) and cemeteries (cypress)
 for (const el of osm.ground) {
   const t = el.tags ?? {};
@@ -716,14 +731,15 @@ for (const el of osm.ground) {
   for (const p of toPolys(proj, el)) {
     let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
     for (const [x, z] of p.outer) { bx0 = Math.min(bx0, x); bz0 = Math.min(bz0, z); bx1 = Math.max(bx1, x); bz1 = Math.max(bz1, z); }
-    const step = kind === 1 ? 9 : 11;
+    const step = kind === 1 ? 9 : city.planting?.find(rule => rule.name === t.name)?.spacing ?? 11;
     for (let x = bx0; x < bx1; x += step) for (let z = bz0; z < bz1; z += step) {
       const jx = x + (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453 % 1) * step * 0.8;
       const jz = z + (Math.sin(x * 39.346 + z * 11.135) * 24634.6345 % 1) * step * 0.8;
       if (!inBox([jx, jz]) || !pointInRing(jx, jz, p.outer) || p.holes.some((hh) => pointInRing(jx, jz, hh))) continue;
       if (Math.abs(Math.sin(jx * 3.1 + jz * 7.7)) < 0.25) continue; // gaps
       if (blocked(jx, jz, true)) continue;
-      trees.push([jx, jz, kind]);
+      const form = plantingPlan.scatter(jx, jz, kind, t.natural === "wood" || t.landuse === "forest");
+      if (form !== undefined) trees.push([jx, jz, form]);
     }
   }
 }
@@ -1134,6 +1150,7 @@ const index = {
   plate: city.plate,
   portals: buildPortals(proj, osm.streets, inner).map(([x, z, dx, dz, w]) => [dm(x), dm(z), Math.round(dx * 100), Math.round(dz * 100), dm(w)]),
   trees: trees.flatMap(([x, z, k]) => [dm(x), dm(z), k]),
+  shrubs: plantingPlan.shrubs,
   landmarks,
   features,
   soundZones: (city.soundZones ?? []).map((z) => { const [x, zz] = project(proj, z.lat, z.lon); return { k: z.k, x: Math.round(x), z: Math.round(zz), r: z.r }; }),

@@ -7,9 +7,9 @@ import { toLine, toPolys } from "./osm";
 export const GROUND_COLORS = {
   land: "#d2c8b6",
   built: "#cdc2ae",
-  green: "#8bb85c",
-  grass: "#97c065",
-  wood: "#679f48",
+  green: "#8eac60",
+  grass: "#a1b96c",
+  wood: "#62864e",
   cemetery: "#7d9f5c",
   pitch: "#72ad57",
   plaza: "#e2d8c4",
@@ -39,7 +39,7 @@ function coverOf(t: Record<string, string>): keyof typeof GROUND_COLORS | "water
 }
 
 // draw order: later wins
-const ORDER: (keyof typeof GROUND_COLORS)[] = ["built", "earth", "rail", "parking", "wood", "cemetery", "green", "grass", "pitch", "sand", "plaza", "pier"];
+const ORDER: (keyof typeof GROUND_COLORS)[] = ["built", "earth", "rail", "parking", "cemetery", "green", "grass", "wood", "pitch", "sand", "plaza", "pier"];
 
 export interface GroundRaster {
   png: Buffer;
@@ -53,6 +53,7 @@ export function paintGround(
   land: Ring[],
   elements: OsmElement[],
   res: number,
+  parkNames = new Set<string>(),
 ): GroundRaster {
   const w = Math.ceil((box.x1 - box.x0) / res), h = Math.ceil((box.z1 - box.z0) / res);
   const cv = createCanvas(w, h);
@@ -98,6 +99,28 @@ export function paintGround(
           }
           ctx.globalAlpha = 1;
           ctx.fillStyle = GROUND_COLORS.earth;
+          ctx.restore();
+        }
+      } else if (c === "green" && el.tags?.name && parkNames.has(el.tags.name)) {
+        // Bake broad shifts in grass colour into the existing map. Keep all
+        // changes clipped to the planting bed, including its inner clearings.
+        let seed = el.id % 2147483646 || 1;
+        const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+        for (const p of polys) {
+          ctx.save();
+          path([p.outer, ...p.holes]); ctx.clip("evenodd"); ctx.fill("evenodd");
+          let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+          for (const [x, z] of p.outer) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
+          const n = Math.min(900, Math.round((x1 - x0) * (z1 - z0) / 540));
+          for (let i = 0; i < n; i++) {
+            const [x, y] = px([x0 + rnd() * (x1 - x0), z0 + rnd() * (z1 - z0)]);
+            const r = (8 + rnd() * 18) / res;
+            const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+            const colour = rnd() < 0.5 ? "#e0c971" : "#386140";
+            g.addColorStop(0, colour + "38"); g.addColorStop(1, colour + "00");
+            ctx.fillStyle = g;
+            ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+          }
           ctx.restore();
         }
       } else if (polys.length) {

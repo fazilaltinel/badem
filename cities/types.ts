@@ -29,6 +29,8 @@ export interface CityConfig {
   /** a wider area drawn as a simple far city (land, hills and building heights from the elevation model) */
   outer?: { bbox: [number, number, number, number]; demTiles: string[]; cell: number };
   hotspots: Hotspot[];
+  /** Use the named park's OSM footprint. The mix fills unrecorded trees only. */
+  planting?: { name: string; mix: import("../src/world/flora").TreeForm[]; openLawns?: boolean; willows?: boolean; spacing?: number }[];
   /**
    * Districts (ilçe) for the street plates: the first whose polygon holds the plate, or, for one given by a
    * reference point, the one on the same piece of land (Fatih and Beyoğlu face each other across the

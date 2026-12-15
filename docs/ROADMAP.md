@@ -6,11 +6,33 @@ between districts. Keep the interface quiet and follow [İznik](DESIGN.md).
 
 ## Current work
 
-Phase 3 is implemented for İstanbul and Ankara on `codex/phase-3-architecture`, based on
-Phase 2 at `4129016` on `codex/phase-2-traffic` and Phase 1 at `ab99871` on
-`codex/phase-1-streets`. Phase 4 is next and needs approval.
+Phase 4 is implemented for İstanbul and Ankara on `codex/phase-4-trees-parks`, based on
+Phase 3 at `e72d245` on `codex/phase-3-architecture`. This includes Phase 2 at `4129016`
+on `codex/phase-2-traffic` and Phase 1 at `ab99871` on `codex/phase-1-streets`.
+Phase 5, street furniture and materials, is next and needs approval.
 Preserve the work across branches. Ask before each further phase, create a fresh branch and
 commit the tested changes there. Never merge or push to `main`. It publishes to badem.city.
+
+### Phase 4 checkpoint
+
+Both cities share new trees, slope-aware shade, pond edges and clearance checks for
+park furniture. [Park references and measurements](PARKS.md) explain the estimates
+for Kuğulu, Seğmenler and Gezi. The last two now appear in Places. Both city datasets
+were rebuilt. On low, the tree layer has 14–24% fewer triangles at the three comparison
+points before camera culling, with 6–18 more enabled batches.
+
+- Checked all three parks at cat height, including desktop and 390 × 844 views.
+  Rechecked the Kuğulu fountain, swan houses and bank, and a bench that had extended
+  across a path at Gezi. Crowds still bunch up near the pond. Revisit this in Phase 7.
+- New destinations changed traffic distribution and exposed a car cutting a corner
+  near İstiklal. Turns now check the lane grid and try tighter curves when needed.
+  The 90-second runs at two densities found zero overlaps and zero off-road centres
+  across 99,386 sampled car and bus positions. Body corners can still overhang kerbs.
+- All 29 tests passed with and without `TRAFFIC_REPORT=1` using
+  `node --import tsx/esm --test tests/*.test.ts`. The production build passed with the
+  existing chunk size and GLTFLoader warnings. All files are under 25 MB.
+  Frame rate still dipped during map flights. Test sustained performance, memory and
+  touch input on physical phones before release.
 
 ### Phase 3 checkpoint
 

@@ -54,6 +54,7 @@ export const istanbul: CityConfig = {
   ],
   // Sultanahmet: the park's pool (white hoop fence, ring of jets), the Hippodrome's banded paving and the German
   // Fountain, Divanyolu's shops and the Arasta Bazaar
+  planting: [{ name: "Taksim Gezi Parkı", mix: ["plane", "broad", "plane", "broad", "broad"] }],
   parks: [{
     id: "sultanahmetpark", name: "Sultan Ahmet Parkı",
     pond: { fence: "hoop", jets: "ring" }, lamps: "single", palms: 7,
@@ -140,5 +141,6 @@ export const istanbul: CityConfig = {
     { id: "galatakulesi", name: { tr: "Galata Kulesi", en: "Galata Tower" }, at: { tr: "Galata Kulesi'nde", en: "at the Galata Tower" }, note: { tr: "Ceneviz kulesi, 1348", en: "Genoese tower, 1348" }, lat: 41.0256, lon: 28.9741, dist: 300, pitch: 20, heading: 200 },
     { id: "istiklal", name: { tr: "İstiklal Caddesi", en: "İstiklal Avenue" }, at: { tr: "İstiklal'de", en: "on İstiklal Avenue" }, note: { tr: "Tünel'den Taksim'e", en: "From Tünel to Taksim" }, lat: 41.0336, lon: 28.9777, dist: 360, pitch: 30, heading: 40 },
     { id: "taksim", name: { tr: "Taksim Meydanı", en: "Taksim Square" }, at: { tr: "Taksim'de", en: "in Taksim Square" }, note: { tr: "Cumhuriyet Anıtı", en: "The Republic Monument" }, lat: 41.0369, lon: 28.9853, dist: 380, pitch: 30, heading: 20 },
+    { id: "gezi", name: { tr: "Taksim Gezi Parkı", en: "Taksim Gezi Park" }, lat: 41.03899, lon: 28.98695, dist: 260, pitch: 35, heading: 195 },
   ],
 };

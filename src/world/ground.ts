@@ -495,7 +495,7 @@ function terrainDetail(mat: THREE.MeshLambertMaterial) {
         // Grass and plaster-toned ground from the land-cover palette in pipeline/ground.ts.
         float green = clamp((land.g - land.r + 0.07) / 0.29, 0.0, 1.0);
         float lawn = smoothstep(0.31, 0.65, green + 0.13 * mottle);
-        land += (lawn - green) * vec3(-0.36, -0.10, -0.34);
+        land += (lawn - green) * vec3(-0.15, -0.075, -0.105);
         vec2 slab = abs(fract(vGroundXZ / 0.76) - 0.5);
         float joint = smoothstep(0.487 - groundPx, 0.497 + groundPx, max(slab.x, slab.y));
         float paved = smoothstep(0.32, 0.44, land.b) * (1.0 - lawn);
@@ -851,13 +851,30 @@ function blendLaneBands(profiles: RoadProfile[]) {
   }
 }
 
-/**
- * The water surface of ponds and pools: they are holes in the ground texture (and the walking mask), drawn
- * here a little below the lowest bank so a lip of ground shows round them. Uses the sea's material.
- */
-export function makePonds(idx: CityIndex, t: Terrain, material: THREE.Material): { mesh: THREE.Mesh | null; ponds: { ring: [number, number][]; y: number; swans: boolean }[] } {
+export interface Pond { ring: [number, number][]; y: number; swans: boolean }
+
+// Both rails meeting at a bend need the same end point. Limit the mitre at sharp turns.
+export function bankLine(r: Pond["ring"], width: number): Pond["ring"] {
+  const n = r.length;
+  let area = 0;
+  const normals = r.map(([x, z], i) => {
+    const [a, b] = r[(i + 1) % n], length = Math.hypot(a - x, b - z) || 1;
+    area += x * b - z * a;
+    return [(b - z) / length, (x - a) / length];
+  });
+  return r.map(([x, z], i) => {
+    const [ax, az] = normals[(i + n - 1) % n], [bx, bz] = normals[i];
+    const scale = Math.sign(area) * width / Math.max(0.55, 1 + ax * bx + az * bz);
+    return [x + (ax + bx) * scale, z + (az + bz) * scale];
+  });
+}
+
+/** A level water surface a little below the lowest bank, shared with birds and park fittings. */
+export function makePonds(idx: CityIndex, t: Terrain, material: THREE.Material) {
   const pos: number[] = [];
-  const ponds: { ring: [number, number][]; y: number; swans: boolean }[] = [];
+  const ponds: Pond[] = [];
+  const banks = new Builder({ wall: false, pat: false });
+  const wet = new THREE.Color("#59594a"), rim = new THREE.Color("#ad9e82"), face = new THREE.Color("#8a816d");
   for (const pd of idx.ponds ?? []) {
     const ring: [number, number][] = [];
     for (let i = 0; i < pd.p.length; i += 2) ring.push([pd.p[i] / 10, pd.p[i + 1] / 10]);
@@ -866,6 +883,19 @@ export function makePonds(idx: CityIndex, t: Terrain, material: THREE.Material):
     for (const [x, z] of ring) y = Math.min(y, t.height(x, z));
     y -= 0.25;
     ponds.push({ ring, y, swans: !!pd.swans });
+    // Close the gap between the level water and the sloping cut in the terrain.
+    const coping = pd.swans ? bankLine(ring, 0.65) : undefined;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [a, b] = ring[j], [x, z] = ring[i];
+      const ha = t.height(a, b) + 0.05, hb = t.height(x, z) + 0.05;
+      if (coping) {
+        const [u, v] = coping[j], [s, q] = coping[i];
+        banks.quad([a, y - 0.1, b], [x, y - 0.1, z], [x, y + 0.1, z], [a, y + 0.1, b], wet);
+        banks.quad([a, ha, b], [x, hb, z], [s, t.height(s, q) + 0.04, q], [u, t.height(u, v) + 0.04, v], rim);
+      }
+      const low = y + (coping ? 0.1 : -0.1);
+      banks.quad([a, low, b], [x, low, z], [x, hb, z], [a, ha, b], face);
+    }
     const tris = THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), []);
     for (const tri of tris) for (const k of [tri[0], tri[2], tri[1]]) pos.push(ring[k][0], y, ring[k][1]);
   }
@@ -874,6 +904,9 @@ export function makePonds(idx: CityIndex, t: Terrain, material: THREE.Material):
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();
   const mesh = new THREE.Mesh(g, material);
+  const edge = new THREE.Mesh(banks.build(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  edge.receiveShadow = true;
+  mesh.add(edge);
   mesh.receiveShadow = true;
   return { mesh, ponds };
 }
