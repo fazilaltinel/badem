@@ -1,6 +1,6 @@
 // A non-indexed geometry accumulator for flat-shaded low poly, with facade attributes:
 //   aWall = (u along the wall, v above the building base, wall length, wall height)  metres
-//   aPat  = (pattern + 16 * window columns, floor height, shop height, seed + 1000 for an entrance)
+//   aPat  = (pattern + 16 * window columns, floor height, shop height, seed + 1000 for an entrance + 2048 × projection code)
 import * as THREE from "three";
 import { windowColumns } from "../engine/facade";
 

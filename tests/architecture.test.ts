@@ -45,7 +45,7 @@ test("one residential doorway on level pavement, none over steep drops or mapped
     const a = buildTile([r], lv, s)!.attributes.aPat;
     let doors = 0, displays = 0;
     for (let i = 0; i < a.count; i++) {
-      if (a.getW(i) >= 1000) doors++;
+      if (a.getW(i) % 2048 >= 1000) doors++;
       if (a.getZ(i) < 0) displays++;
     }
     return [doors, displays];

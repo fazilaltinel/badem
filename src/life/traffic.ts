@@ -5,7 +5,7 @@ import { Network, routePose, type Route, type Street } from "./driving";
 import { Body, RoadSpace } from "./roadSpace";
 import type { RoadProfile } from "../world/ground";
 import { Builder } from "../world/geom";
-import { batch, shade, upload } from "../world/instances";
+import { batch, vehicleShade, upload } from "../world/instances";
 import { busGeometry, carGeometry, distantVehicle, movingPaint } from "./vehicles";
 import { CYL, place } from "../world/shapes";
 import { moverId, type Mover } from "./mover";
@@ -334,7 +334,7 @@ export class Cars {
         break;
       }
     }
-    this.shadows = shade(this.group, Math.max(1, this.cars.length));
+    this.shadows = vehicleShade(this.group, Math.max(1, this.cars.length));
     this.bodies = [carGeometry(), carGeometry(true), carGeometry(false, true), busGeometry(), distantVehicle(false), distantVehicle(true)]
       .map((geometry, i) => {
         const capacity = Math.max(1, i === 3 || i === 5 ? buses : this.cars.length - buses);

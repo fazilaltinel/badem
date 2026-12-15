@@ -6,7 +6,7 @@
 // go through the parametric generator in mosque.ts.
 import * as THREE from "three";
 import { architecture, block } from "./architecture";
-import { balcony, ledge, type Front } from "./frontage";
+import { balcony, ledge, shadeFront, type Front } from "./frontage";
 import { rooftop } from "./rooftops";
 import { PATTERN, windowColumns } from "../engine/facade";
 import type { BuildingRec } from "./data";
@@ -506,13 +506,14 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
             (style === STYLE.apartman || style === STYLE.wooden) && (rec.kind === KIND.none || rec.kind === KIND.restored) &&
             floor - streets.ground((x + X) / 2, (z + Z) / 2) < 0.58 &&
             streets.facing(x, z, X, Z, 3) >= 0;
+          const tag = Math.abs(seed % 997) + (entrance ? 1000 : 0);
           if (sc >= 0) {
-            const edge = { ax: x, az: z, bx: X, bz: Z, len: len / n, floor, shopH, pattern };
+            const edge = { ax: x, az: z, bx: X, bz: Z, len: len / n, floor, shopH, pattern, pat: b.pat.length, seed: tag };
             streetEdges.push(edge);
             if (entrance) entry = edge;
           }
           // A negative shop height reserves this floor for the separate display mesh.
-          b.wallQuad(x, z, X, Z, y0, p.wallTop + parapet, p.wall, floor, p.wallTop - floor, [pattern, floorH, row ? -shopH : shopH, Math.abs(seed % 997) + (entrance ? 1000 : 0)]);
+          b.wallQuad(x, z, X, Z, y0, p.wallTop + parapet, p.wall, floor, p.wallTop - floor, [pattern, floorH, row ? -shopH : shopH, tag]);
         }
         if (parapet && lv === 2) b.quad([bx, p.wallTop, bz], [ax, p.wallTop, az], [ax, p.wallTop + parapet, az], [bx, p.wallTop + parapet, bz], p.wall.clone().multiplyScalar(0.85));
       }
@@ -612,6 +613,7 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
         const y = e.floor + (e.shopH || p.floorH) + (f - 1) * p.floorH;
         if (y > p.wallTop - 2 || (classic && f > 2)) break;
         balcony(b, e, y, width, depth, p.wall, glazed);
+        e.balconies = Math.min(31, f) * 32 + Math.round(width * 2);
       }
     }
     // awnings over shop floors
@@ -620,6 +622,7 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
       const dx = (e.bx - e.ax) / e.len, dz = (e.bz - e.az) / e.len, nx = -dz, nz = dx;
       const depth = streets.projection(e, 1.3);
       if (depth < 0.4) continue;
+      e.awning = true;
       const col = pick(AWNINGS, seed, 30 + Math.floor(e.ax));
       const y = e.floor + 3.3, w = e.len * 0.42;
       const mx = (e.ax + e.bx) / 2, mz = (e.az + e.bz) / 2;
@@ -629,6 +632,7 @@ export function buildTile(recs: BuildingRec[], lv: Level, streets: Streets): THR
       b.quad(A, B, B2, A2, col.clone().multiplyScalar(0.76));
       b.quad([A2[0], A2[1] - 0.14, A2[2]], [B2[0], B2[1] - 0.14, B2[2]], B2, A2, col);
     }
+    for (const e of streetEdges) shadeFront(b, e);
     if (p.roof === "flat" && (style === STYLE.apartman || style === STYLE.commercial))
       rooftop(b, rec, p.a);
   }

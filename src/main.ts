@@ -412,7 +412,7 @@ async function main() {
       const parks = idx.parks?.length ? new Parks(idx, ground, roads.profiles, light, roads.lanes, ponds.ponds, furniture) : null;
       if (parks) { releaseAfterUpload(parks.group); scene.add(parks.group); parkGroup = parks; g.addStatic(parks.collision); }
     },
-    () => { dressing = new Dressing(idx, roads.profiles, roads.lanes, facade, quality.tier, walks, ground.height, furniture); scene.add(dressing.group); g.addStatic(dressing.collision); },
+    () => { dressing = new Dressing(idx, roads.profiles, roads.lanes, facade, quality.tier, walks, ground.height, furniture); scene.add(dressing.group); g.addStatic(dressing.collision); light.setFurniture(furniture); },
     () => {
       life = new Life(idx, roads.profiles, facade, quality.tier, `${import.meta.env.BASE_URL}models/badem.glb`, walks, terrain.height, (x, z) => {
         const inBox = x >= idx.box.x0 && x <= idx.box.x1 && z >= idx.box.z0 && z <= idx.box.z1;

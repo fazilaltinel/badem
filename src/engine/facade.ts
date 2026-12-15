@@ -26,7 +26,7 @@ export function windowColumns(pattern: number, seed: number, length: number) {
 
 const DECL = /* glsl */ `
 varying vec4 vWall;
-varying vec4 vPat;
+flat varying vec4 vPat;
 float fHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float fBox(float d, float hw, float aa) { return 1.0 - smoothstep(hw - aa, hw + aa, abs(d)); }
 float fBand(float v, float lo, float hi, float aa) { return smoothstep(lo - aa, lo + aa, v) * (1.0 - smoothstep(hi - aa, hi + aa, v)); }
@@ -105,13 +105,37 @@ vec3 entry(vec3 wall, float x, float y, float aa, float kind) {
   return col * (0.5 + 0.5 * smoothstep(0.0, 0.23, min(0.86 - side, 2.5 - y)));
 }
 
+// Only the side of the wall beneath a projection loses skylight.
+float overhang(float px) {
+  if (px > 0.15 || vPat.w < 2047.5) return 1.0;
+  float code = floor((vPat.w + 0.5) / 2048.0);
+  float x = abs(vWall.x - vWall.z * 0.5);
+  float y = vWall.y;
+  float shade = 0.0;
+  if (mod(code, 2.0) > 0.5) {
+    float d = 3.3 - y;
+    shade = 0.39 * fBox(x, vWall.z*0.42, 0.17) * fBand(d, 0.0, 0.52, 0.11) * (1.0 - smoothstep(0.03, 0.6, d));
+  }
+  float floors = floor(code / 64.0);
+  if (floors > 0.0) {
+    float halfWidth = mod(floor(code * 0.5), 32.0) * 0.25;
+    float below = abs(vPat.z);
+    float level = (below > 0.0 ? below : vPat.y) - 0.1;
+    float row = clamp(ceil((y - level) / vPat.y), 0.0, floors - 1.0);
+    float d = level + row * vPat.y - y;
+    shade = max(shade, 0.41 * fBox(x, halfWidth, 0.17) * step(0.0,d) * (1.0 - smoothstep(0.0, 0.85, d)));
+  }
+  return 1.0 - shade * (1.0 - smoothstep(0.045,0.15,px));
+}
+
 vec3 facade(vec3 base, float px) {
   int gridCode = int(vPat.x + 0.5);
   int p = gridCode % 16;
   if (p == 0) return base;
   float u = vWall.x, v = vWall.y, len = vWall.z, H = vWall.w;
-  bool entrance = vPat.w >= 999.5;
-  float fh = vPat.y, gh = abs(vPat.z), seed = floor(vPat.w + 0.5) - (entrance ? 1000.0 : 0.0);
+  float tag = mod(floor(vPat.w + 0.5), 2048.0);
+  bool entrance = tag >= 1000.0;
+  float fh = vPat.y, gh = abs(vPat.z), seed = tag - (entrance ? 1000.0 : 0.0);
   float aa = px * 0.7;
   if (p == 8) {
     if (px > 0.28) return base;
@@ -259,13 +283,13 @@ export function makeFacadeMaterial(): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec4 aWall;\nattribute vec4 aPat;\nvarying vec4 vWall;\nvarying vec4 vPat;")
+      .replace("#include <common>", "#include <common>\nattribute vec4 aWall;\nattribute vec4 aPat;\nvarying vec4 vWall;\nflat varying vec4 vPat;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWall = aWall;\nvPat = aPat;");
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", "#include <common>\n" + DECL)
       .replace("void main() {", "void main() {\n  float fPx = max(length(fwidth(vWall.xy)), 1e-4);")
-      .replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor.rgb = facade(diffuseColor.rgb, fPx);");
+      .replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor.rgb = facade(diffuseColor.rgb, fPx) * overhang(fPx);");
   };
-  m.customProgramCacheKey = () => "facade-v6";
+  m.customProgramCacheKey = () => "facade-v7";
   return m;
 }

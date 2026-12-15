@@ -1,6 +1,7 @@
 // Local ground shading. Red holds wall contact, green holds the sun projection used
 // on tiers without shadow maps. One texel is 25 cm, including on a phone.
 import * as THREE from "three";
+import type { Furniture } from "../world/furniture";
 import type { CityIndex } from "../world/data";
 import type { TileManager } from "../world/tiles";
 import { forms, plantSeed } from "../world/flora";
@@ -15,6 +16,12 @@ export class GroundLight {
   private focus = new THREE.Vector2();
   private weights = new THREE.Vector2();
   private ready = false;
+  private furniture?: Furniture;
+
+  setFurniture(furniture: Furniture) {
+    this.furniture = furniture;
+    this.ready = false;
+  }
 
   constructor(private idx: CityIndex, private sun: THREE.Vector3) {
     const cv = document.createElement("canvas");
@@ -55,7 +62,8 @@ export class GroundLight {
   }
 
   update(at: THREE.Vector3 | null, tiles: TileManager, realShadows: boolean) {
-    if (!at) { this.weights.set(0, 0); return; }
+    if (!at) { this.weights.set(0, 0); this.ready = false; return; }
+    if (realShadows !== (this.weights.y === 0)) this.ready = false;
     this.weights.set(0.33, realShadows ? 0 : 0.42);
     this.focus.set(at.x, at.z);
     // Fade around the player. A 12 m margin leaves 52 m covered even at the next refresh.
@@ -100,6 +108,22 @@ export class GroundLight {
     }
     c.fillStyle = "#00ff00";
     c.fill();
+    // Inexpensive projected silhouettes for shadowless tiers. Work in metres
+    // and repaint only as the local ground texture moves to another patch.
+    if (!realShadows) {
+      c.lineCap = "round";
+      c.beginPath();
+      this.furniture?.nearby(x, z, 98, p => {
+        const h = p.kind === "lamp" ? 4.2 : p.kind === "stop" ? 2.8 : p.kind === "bollard" ? 0.8 : 0;
+        if (!h) return;
+        c.moveTo(p.x, p.z); c.lineTo(p.x + sx*h, p.z + sz*h);
+      });
+      c.lineWidth = 0.21;
+      c.strokeStyle = "rgba(0,255,0,0.62)";
+      c.stroke();
+      c.lineCap = "butt";
+    }
+    const trunks = new Path2D();
     const trees = this.idx.trees;
     c.beginPath();
     for (let i = 0; i < trees.length; i += 3) {
@@ -108,6 +132,9 @@ export class GroundLight {
       const [trunk, lift, w] = forms[trees[i + 2]];
       const seed = plantSeed(trees[i], trees[i + 1]), age = rand(seed, 1);
       const radius = w * (0.69 + age * 0.57);
+      const base = 0.26 + age * 0.21;
+      trunks.moveTo(tx + base, tz);
+      trunks.arc(tx, tz, base, 0, Math.PI * 2);
       const h = (trunk + lift) * (0.76 + age * 0.33 + rand(seed, 2) * 0.18);
       const cx = tx + sx * h, cz = tz + sz * h;
       c.moveTo(cx + radius, cz);
@@ -116,6 +143,25 @@ export class GroundLight {
     c.fillStyle = "rgba(0,255,0,0.68)";
     c.fill();
     c.globalCompositeOperation = "lighter";
+    // Contact under furniture and trunks is independent of the sun. It
+    // follows slopes and kerbs because it lives on the surface itself.
+    c.beginPath();
+    this.furniture?.nearby(x, z, 96, p => {
+      if (p.kind === "lamp" || p.kind === "bollard" || p.kind === "stop") {
+        c.moveTo(p.x+0.28, p.z);
+        c.arc(p.x, p.z, 0.28, 0, Math.PI * 2);
+        return;
+      }
+      const w = p.kind === "shelter" ? 2 : p.kind === "kiosk" ? 1.5 : p.kind === "bin" ? 0.35 : 1.05;
+      const d = p.kind === "kiosk" || p.kind === "tea" ? w*0.8 : p.kind === "planter" ? 0.59 : 0.36;
+      const ox = p.x - (p.kind === "shelter" ? 0.36 * Math.sin(p.yaw) : 0);
+      const oz = p.z - (p.kind === "shelter" ? 0.36 * Math.cos(p.yaw) : 0);
+      c.moveTo(ox + w*Math.cos(p.yaw), oz - w*Math.sin(p.yaw));
+      c.ellipse(ox, oz, w, d, -p.yaw, 0, 2*Math.PI);
+    });
+    c.fillStyle = "#820000";
+    c.fill(trunks);
+    c.fill();
     c.lineJoin = "round";
     for (const width of [4.8, 2.6, 1.3, 0.6]) {
       c.lineWidth = width;

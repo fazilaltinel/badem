@@ -31,10 +31,28 @@ export function upload(mesh: THREE.InstancedMesh) {
   }
 }
 
+// Broad flat core under the chassis and a feathered edge that reaches the tyres.
+export function vehicleShade(group: THREE.Object3D, capacity: number) {
+  const g = new THREE.PlaneGeometry(2, 2, 3, 3).rotateX(-Math.PI / 2);
+  const points = g.attributes.position;
+  const rgba = new Float32Array(points.count * 4);
+  for (let i = 0; i < points.count; i++) {
+    const x = points.getX(i), z = points.getZ(i);
+    if (Math.abs(x) < 0.9 && Math.abs(z) < 0.9) rgba[i*4+3] = 0.46;
+    points.setX(i, Math.abs(x) < 0.9 ? Math.sign(x)*0.57 : x);
+    points.setZ(i, Math.abs(z) < 0.9 ? Math.sign(z)*0.62 : z);
+  }
+  return contact(group, capacity, g, rgba);
+}
+
 export function shade(group: THREE.Object3D, capacity: number) {
   const g = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
   const rgba = new Float32Array(g.attributes.position.count * 4);
   rgba[3] = 0.42;
+  return contact(group, capacity, g, rgba);
+}
+
+function contact(group: THREE.Object3D, capacity: number, g: THREE.BufferGeometry, rgba: Float32Array) {
   g.setAttribute("color", new THREE.BufferAttribute(rgba, 4));
   const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   return batch(group, g, capacity, mat);

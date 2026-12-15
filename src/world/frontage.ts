@@ -6,6 +6,15 @@ import { IRON } from "./styles";
 export interface Front {
   ax: number; az: number; bx: number; bz: number; len: number;
   floor: number; shopH: number; pattern: number;
+  pat: number; seed: number; balconies?: number; awning?: boolean;
+}
+
+// Pack only projections that were built. Keep the low eleven bits for the
+// original entrance and seed, and leave the map and lite wall layouts alone.
+export function shadeFront(b: Builder, e: Front) {
+  const code = (e.balconies ?? 0) * 2 + Number(!!e.awning);
+  if (!code) return;
+  for (let i = 0; i < 6; i++) b.pat.set(e.pat + i * 4 + 3, e.seed + code * 2048);
 }
 
 const reveal = new Color("#635a50");

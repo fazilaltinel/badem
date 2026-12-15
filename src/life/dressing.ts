@@ -17,7 +17,7 @@ import { Body, RoadSpace } from "./roadSpace";
 import { rankSpaces } from "./parking";
 import { Path, rnd } from "./path";
 import { carGeometry, distantVehicle } from "./vehicles";
-import { batch, painted, shade, upload } from "../world/instances";
+import { batch, painted, vehicleShade, upload } from "../world/instances";
 import { CAR_COLORS } from "./traffic";
 
 const C = (h: string) => new THREE.Color(h);
@@ -129,7 +129,7 @@ export class Dressing {
   readonly collision: THREE.BufferGeometry;
   private sets: Set[] = [];
   private glass?: THREE.InstancedMesh;
-  private shadows = shade(this.group, 1024);
+  private shadows = vehicleShade(this.group, 1024);
   private last = new THREE.Vector3(1e9, 0, 0);
   private lastHeight = Infinity;
   private scale = 1;
@@ -437,12 +437,8 @@ export class Dressing {
         else this.q.setFromAxisAngle(this.up, it[i + 3]);
         mesh.setMatrixAt(n, this.m.compose(this.p, this.q, this.one));
         if (set.colors) mesh.setColorAt(n, set.colors[set.cidx![i / 4]]);
-        if (height < 100 && d2 < 100 ** 2 && this.shadows.count < this.shadows.instanceMatrix.count) {
-          const size = SOLID[set.kind]?.[0];
-          const w = set.kind === "car" ? 1.31 : size ? size[0] * 1.43 : 0.35;
-          const d = set.kind === "car" ? 2.88 : size ? size[2] * 1.82 : 0.35;
-          this.shadows.setMatrixAt(this.shadows.count++, this.m.multiply(place(0, 0.021, 0, w, 1, d)));
-        }
+        if (set.kind === "car" && height < 100 && d2 < 100 ** 2 && this.shadows.count < this.shadows.instanceMatrix.count)
+          this.shadows.setMatrixAt(this.shadows.count++, this.m.multiply(place(0, 0.021, 0, 1.31, 1, 2.88)));
       }
       if (set.kind === "shelter" && this.glass) {
         this.glass.count = set.mesh.count;
