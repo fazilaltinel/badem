@@ -6,13 +6,46 @@ between districts. Keep the interface quiet and follow [İznik](DESIGN.md).
 
 ## Current work
 
+**Phase 6, roads, infrastructure and mobility**, is approved for both cities. Work on
+`codex/phase-6-mobility` from Phase 5 at `57afc23`. Start with 6A and test each
+checkpoint before building on it. Keep the four checkpoints together on this branch.
+
 Phase 5 combines the original Phases 5, 6 and 7 on `codex/phase-5-street-life` for
 İstanbul and Ankara. It builds on Phase 4 at `488bcd8` on `codex/phase-4-trees-parks`,
 based on Phase 3 at `e72d245` on `codex/phase-3-architecture`. This includes Phase 2 at `4129016`
 on `codex/phase-2-traffic` and Phase 1 at `ab99871` on `codex/phase-1-streets`.
-The next phase is **cat-scale exploration** (original Phase 8). It needs approval.
+**Cat-scale exploration** (original Phase 8) follows mobility and still needs approval.
 Preserve the work across branches. Ask before each further phase, create a fresh branch and
 commit the tested changes there. Never merge or push to `main`. It publishes to badem.city.
+
+### Phase 6 checkpoints
+
+- **6A. Road connectivity.** Start with Akay Kavşağı and Haşim İşcan Alt Geçidi.
+  Trace mapped entrances through underground ways to real exits. Separate overlapping
+  roads by level. Replace solid boxes with descending approaches, retaining walls,
+  recessed portals and lit interiors. Share the road surface between traffic, Badem's
+  physics and rendering. Handle incomplete connections explicitly and flag uncertain
+  data. Test through trips, queues, riders and surface traffic overhead.
+- **6B. Intersections.** Build continuous junction surfaces with rounded kerbs, lane
+  transitions, dropped crossings, verified road markings, medians, islands and roundabouts.
+  Fit turns to lanes and keep vehicles out when the exit is blocked. Review drainage,
+  barriers, reflectors, pedestrian bridge railings and stairs against local references.
+- **6C. Traffic signals.** Import signal nodes and retain crossing tags. Group signals by
+  junction and approach. Distinguish mapped pole positions from inferred kerb placements.
+  Coordinate vehicle and pedestrian phases, amber and clearance intervals, stop lines,
+  braking, turning and yielding. Simulate timing unless verified data is available.
+  Use shared geometry and lit lens colours. Check queues and conflicting movements.
+- **6D. Two-wheel mobility.** Share pedestrian proportions and clothing with riders.
+  Improve helmets, grips, steering, leaning, feet at stops, wheels, brakes and delivery
+  boxes. Preserve Badem's riding controls. Model parking, courier stops and connected
+  routes. Check indicators, following distances, merges and bus positioning. Aim for
+  two to three times as many encounters on busy walks through local distribution.
+  Batch models before raising density and keep quiet areas quiet.
+
+Precompute static geometry and route links. Limit detailed interiors, traffic simulation
+and animated parts by distance and tier. Compare phone and desktop views, triangle and
+draw counts, file sizes and frame times. Check the low tier and record device limits.
+Keep map rebuilds and their generated data in the same checkpoint.
 
 ### Phase 5 checkpoints
 
@@ -150,7 +183,9 @@ vehicle overlaps addressed in Phase 2.
    - **5c. Everyday life.** People waiting, talking, sitting, making deliveries and noticing animals.
      Let birds and street cats respond locally. Simplify distant behaviour.
 
-**Next, Phase 8. Cat-scale exploration.** Look for low walls, ledges, gaps, chairs,
+6. **Roads, infrastructure and mobility.** Follow the four Phase 6 checkpoints above.
+
+**After mobility, Phase 8. Cat-scale exploration.** Look for low walls, ledges, gaps, chairs,
 sheltered resting places, water bowls and sunny steps. Make them useful to Badem on ordinary streets.
 
 ## Reviewing each phase
