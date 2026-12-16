@@ -1,5 +1,14 @@
 import type { RoadProfile } from "./ground";
 
+/**
+ * How many steps of about 6 m a street segment is laid in. A length like 12 m may come out as
+ * 12.000000000000002 in one JavaScript engine and 12 in another: the tolerance gives every browser (and the
+ * pipeline, which stores a section per step) the same count.
+ */
+export function stepsAlong(length: number) {
+  return Math.max(1, Math.ceil(length / 6 - 1e-6));
+}
+
 // Per point, in decimetres from the mapped centreline. The first pair gives
 // the left and right kerbs, the second pair the usable pavement on each side.
 export function edge(p: RoadProfile, i: number, side: number) {

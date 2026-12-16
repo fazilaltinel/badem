@@ -4,7 +4,7 @@ import { Excavation } from "./excavation";
 import { buildPassage, connect, type Bore } from "./underpasses";
 import { corners, islands } from "./junctions";
 import { Lanes } from "./lanes";
-import { edge, fitLanes, sectionNormals } from "./sections";
+import { edge, fitLanes, sectionNormals, stepsAlong } from "./sections";
 import { Pavements, pavementLift } from "./pavements";
 import type { GroundLight } from "../engine/groundLight";
 import { dataUrl, type CityIndex, type Terrain } from "./data";
@@ -145,7 +145,7 @@ export function roadProfile(r: CityIndex["roads"][number], t: Terrain): RoadProf
   const clear: number[] = [r.q ? r.q[0] / 10 : 0]; // and the least, held to the very ends, over the streets below
   for (let i = 1; i < raw.length; i++) {
     const [ax, az] = raw[i - 1], [bx, bz] = raw[i];
-    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 6));
+    const n = stepsAlong(Math.hypot(bx - ax, bz - az));
     for (let k = 1; k <= n; k++) {
       pts.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
       deck.push(r.y ? (r.y[i - 1] + (r.y[i] - r.y[i - 1]) * (k / n)) / 10 : 0);

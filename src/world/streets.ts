@@ -1,6 +1,7 @@
 // Spatial hash of street segments: which building walls face a street, and what kind of street.
 import { neighbourhoods } from "./architecture";
 import type { CityIndex } from "./data";
+import { stepsAlong } from "./sections";
 
 export const ROAD = { main: 0, street: 1, service: 2, ped: 3, steps: 4, tram: 5, rail: 6 } as const;
 const CELL = 24;
@@ -32,7 +33,7 @@ export class Streets {
       let start = 0;
       for (let i = 2; i < r.p.length; i += 2) {
         const s: Seg = { ax: r.p[i - 2] / 10, az: r.p[i - 1] / 10, bx: r.p[i] / 10, bz: r.p[i + 1] / 10, hw: r.w / 20, c: r.c, section, start, count: 0 };
-        s.count = Math.max(1, Math.ceil(Math.hypot(s.bx - s.ax, s.bz - s.az) / 6));
+        s.count = stepsAlong(Math.hypot(s.bx - s.ax, s.bz - s.az));
         start += s.count;
         const x0 = Math.floor(Math.min(s.ax, s.bx) / CELL), x1 = Math.floor(Math.max(s.ax, s.bx) / CELL);
         const z0 = Math.floor(Math.min(s.az, s.bz) / CELL), z1 = Math.floor(Math.max(s.az, s.bz) / CELL);

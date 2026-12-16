@@ -1,4 +1,5 @@
 // Loads what pipeline/build.ts writes to public/data/<city>/.
+import { stepsAlong } from "./sections";
 export interface HotspotData {
   id: string;
   name: { tr: string; en: string };
@@ -80,7 +81,16 @@ export const dataUrl = (city: string, file: string) => `${import.meta.env.BASE_U
 export async function loadIndex(city: string): Promise<CityIndex> {
   const r = await fetch(dataUrl(city, "index.json"));
   if (!r.ok) throw new Error(`index.json: HTTP ${r.status}`);
-  return r.json();
+  const idx: CityIndex = await r.json();
+  // A street whose stored section does not match its steps keeps the default widths, rather than the city
+  // failing to load.
+  for (const road of idx.roads) {
+    if (!road.section) continue;
+    let steps = 1;
+    for (let i = 2; i < road.p.length; i += 2) steps += stepsAlong(Math.hypot(road.p[i] / 10 - road.p[i - 2] / 10, road.p[i + 1] / 10 - road.p[i - 1] / 10));
+    if (atob(road.section).length !== steps * 4) { console.warn("Street section length mismatch, default widths used"); delete road.section; }
+  }
+  return idx;
 }
 
 export async function loadTerrain(idx: CityIndex): Promise<Terrain> {
