@@ -66,8 +66,10 @@ function checkQueues(cars: Cars, profiles: RoadProfile[]) {
     const yaw = Math.atan2(dir.x,dir.z);
     cars.space.place(rider, stop.x, stop.y, stop.z, yaw);
     const before = queue.map(c => c.mv.position.clone());
+    // 30 s to clear a standard ramp of about 75 m, and the time to drive any longer one (an open cut) at 5 m/s
+    const limit = 420 + Math.ceil(Math.max(0, path.along[end]-path.along[exit]-75)/5*10);
     let frame = 0;
-    for (; frame < 420; frame++) {
+    for (; frame < limit; frame++) {
       if (frame === 120) {
         assert.ok(queue.every(c => c.speed < 0.2 && c.mv.position.distanceTo(stop) < 34), `queue did not form at ${street.a}`);
         cars.space.place(rider,stop.x,stop.y+5.6,stop.z,yaw);
@@ -82,7 +84,7 @@ function checkQueues(cars: Cars, profiles: RoadProfile[]) {
       }
       if (frame > 120 && queue.every(c => c.route.street !== street || c.s > c.route.path.along[end])) break;
     }
-    assert.ok(frame < 420, `queue did not clear at ${street.a}`);
+    assert.ok(frame < limit, `queue did not clear at ${street.a}`);
     slowest = Math.max(slowest,(frame-120)/10);
     cars.space.remove(rider);
     count++;
@@ -103,16 +105,19 @@ for (const city of ["ankara","istanbul"]) test(city+" through lanes have a conti
   const { collision, bridges, pavement, cuts } = roads.solids();
   const phys = await Physics.create(t, () => true, () => null, idx.tile, collision, [bridges,makePortals(idx,t)!], 0.1875, pavement, cuts);
   const down = new Vector3(0,-1,0), pos = new Vector3();
-  assert.equal(idx.underpasses?.length, city === "ankara" ? 11 : 6);
-  // Kuğulu Park, northbound Atatürk Bulvarı: its mouths open and no headwall is left at either.
+  assert.equal(idx.underpasses?.length, city === "ankara" ? 12 : 6);
+  // Kuğulu Park, both directions: their mouths open and no headwall is left at any of them. Southbound,
+  // the roof ends at 7168,15929 and an open cut climbs to Cinnah Caddesi.
   if (city === "ankara") {
-    const kugulu = idx.underpasses![10].p;
-    assert.deepEqual([kugulu.slice(0,2), kugulu.slice(-2)], [[7506,15804], [7139,14205]]);
-    for (const [x,z] of [[7506,15804], [7139,14205]]) assert.ok(!idx.portals?.some(p => p[0] === x && p[1] === z));
+    const [north, south] = [idx.underpasses![10], idx.underpasses![11]];
+    assert.deepEqual([north.p.slice(0,2), north.p.slice(-2)], [[7506,15804], [7139,14205]]);
+    assert.deepEqual([south.p.slice(0,2), south.p.slice(-2)], [[7064,14224], [6617,17782]]);
+    assert.ok(north.open === undefined && south.open === 1);
+    assert.deepEqual(south.p.slice(-4,-2), [7168,15929]);
+    for (const [x,z] of [[7506,15804], [7139,14205], [7064,14224], [6617,17782]])
+      assert.ok(!idx.portals?.some(p => p[0] === x && p[1] === z));
   }
-  // The two directions of a passage share a mesh. A direction whose twin is not connected yet (Kuğulu
-  // northbound: the southbound Cinnah Caddesi bore is unresolved) has its own, 800 m from any other.
-  assert.ok(roads.openings.length <= Math.ceil(idx.underpasses!.length / 2), `${roads.openings.length} passage meshes`);
+  assert.ok(roads.openings.length <= idx.underpasses!.length / 2, `${roads.openings.length} passage meshes`);
   for (const link of idx.underpasses!) {
     const {road,start,end,entrance,exit} = roads.profiles[link.from].bore!;
     ctx.diagnostic(`approach ${link.from}`);
@@ -172,16 +177,16 @@ for (const city of ["ankara","istanbul"]) test(city+" through lanes have a conti
     assert.ok(samples > 100 * road.lanes);
     ctx.diagnostic(`${samples} lane probes over ${Math.round(road.along[end]-road.along[start])} m`);
   }
-  // The paired passages keep their cap. Kuğulu's lone mesh is measured on its own (1,430 triangles):
-  // drawn apart, it is culled wherever it cannot be seen, so it never adds to the paired passages' view.
+  // The first passages keep their cap. Kuğulu's pair, 800 m from any other and drawn apart (so culled
+  // wherever it cannot be seen), is measured on its own: 3,458 triangles, the southbound open cut included.
   const count = (m: (typeof roads.openings)[number]) => m.geometry.attributes.position.count/3;
-  const lone = city === "ankara" ? roads.openings.find(m => {
+  const kugulu = city === "ankara" ? roads.openings.find(m => {
     m.geometry.computeBoundingSphere();
     return m.geometry.boundingSphere!.distanceToPoint(new Vector3(750.6,0,1580.4).setY(m.geometry.boundingSphere!.center.y)) <= 0;
   }) : undefined;
-  if (city === "ankara") assert.ok(lone && count(lone) < 1500, `Kuğulu passage ${lone && count(lone)} triangles`);
-  const triangles = roads.openings.filter(m => m !== lone).reduce((n,m) => n + count(m), 0);
+  if (city === "ankara") assert.ok(kugulu && count(kugulu) < 3600, `Kuğulu passages ${kugulu && count(kugulu)} triangles`);
+  const triangles = roads.openings.filter(m => m !== kugulu).reduce((n,m) => n + count(m), 0);
   assert.ok(triangles < 15000);
-  ctx.diagnostic(`${triangles} triangles in ${roads.openings.length - (lone ? 1 : 0)} paired passage meshes` +
-    (lone ? `, Kuğulu ${count(lone)}` : ""));
+  ctx.diagnostic(`${triangles} triangles in ${roads.openings.length - (kugulu ? 1 : 0)} other passage meshes` +
+    (kugulu ? `, Kuğulu ${count(kugulu)}` : ""));
 });

@@ -18,9 +18,12 @@ export function corners(profiles: RoadProfile[], lanes: Lanes) {
   for (const p of profiles) if (!p.bridge && p.c <= 1) {
     for (const i of [0,p.pts.length-1]) nodes.set(key(...p.pts[i]),[]);
   }
-  for (const p of profiles) {
+  // (a passage that ends at a street's start is one of that junction's roads: its mouth stays open)
+  const joining = profiles.flatMap(p => p.bore?.joins ? [p.bore.road] : []);
+  for (const p of [...profiles, ...joining]) {
     if (p.bridge || p.c > 1 || p.hasPinch) continue;
-    for (let i = 0; i < p.pts.length; i++) {
+    const ends = joining.includes(p);
+    for (let i = ends ? p.pts.length-1 : 0; i < p.pts.length; i++) {
       if (p.cut && i >= p.cut[0] && i <= p.cut[1]) continue;
       const [x,z] = p.pts[i], list = nodes.get(key(x,z));
       if (!list) continue;

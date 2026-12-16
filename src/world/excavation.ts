@@ -38,12 +38,53 @@ function outside(poly: V3[], ring: V3[], out: V3[][]) {
   }
 }
 
+const GRID = 64;
+
 export class Excavation {
   private cuts: Cut[] = [];
+  private grid: Map<number, Cut[]> | null = null;
 
   add(ring: V3[]) {
     const x = ring.map(v => v[0]), z = ring.map(v => v[2]);
     this.cuts.push({ ring, x0: Math.min(...x), x1: Math.max(...x), z0: Math.min(...z), z1: Math.max(...z) });
+    this.grid = null;
+  }
+
+  /** The open ramps whose bounds touch the box (x0, z0)–(x1, z1). */
+  private around(x0: number, z0: number, x1: number, z1: number): Cut[] {
+    if (!this.grid) {
+      this.grid = new Map();
+      for (const c of this.cuts)
+        for (let i = Math.floor(c.x0/GRID); i <= Math.floor(c.x1/GRID); i++)
+          for (let j = Math.floor(c.z0/GRID); j <= Math.floor(c.z1/GRID); j++) {
+            const k = i*65536 + j, list = this.grid.get(k);
+            if (list) list.push(c); else this.grid.set(k, [c]);
+          }
+    }
+    const found = new Set<Cut>();
+    for (let i = Math.floor(x0/GRID); i <= Math.floor(x1/GRID); i++)
+      for (let j = Math.floor(z0/GRID); j <= Math.floor(z1/GRID); j++)
+        for (const c of this.grid.get(i*65536 + j) ?? [])
+          if (c.x1 >= x0 && c.x0 <= x1 && c.z1 >= z0 && c.z0 <= z1) found.add(c);
+    return [...found];
+  }
+
+  /** Whether any open ramp lies within the box: a street there is laid in short pieces that stop at its wall. */
+  near(x0: number, z0: number, x1: number, z1: number) { return this.around(x0, z0, x1, z1).length > 0; }
+
+  /** Whether (x, z) lies inside an open ramp (between its walls). */
+  inside(x: number, z: number) {
+    return this.around(x, z, x, z).some(({ ring }) => {
+      let sign = 0;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i+1)%ring.length];
+        const s = (x-a[0])*(b[2]-a[2]) - (z-a[2])*(b[0]-a[0]);
+        if (Math.abs(s) < 1e-9) continue;
+        if (sign && Math.sign(s) !== sign) return false;
+        sign = Math.sign(s);
+      }
+      return true;
+    });
   }
 
   // Replace just the intersected grid cells, keeping the rest indexed.

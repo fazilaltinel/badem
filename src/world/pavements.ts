@@ -2,6 +2,7 @@
 // patch and use the same sections when Rapier streams that patch.
 import * as THREE from "three";
 import type { Terrain } from "./data";
+import type { Excavation } from "./excavation";
 import { Builder, releaseAfterUpload, type V3 } from "./geom";
 import type { RoadProfile } from "./ground";
 import { layCorner, type Corner } from "./junctions";
@@ -31,7 +32,8 @@ export class Pavements {
   private radius = -1;
 
   constructor(private profiles: RoadProfile[], private terrain: Terrain, private group: THREE.Group,
-    private material: THREE.Material, private sides: (ri: number) => number[][], private lifts: number[], corners: Corner[] = []) {
+    private material: THREE.Material, private sides: (ri: number) => number[][], private lifts: number[], corners: Corner[] = [],
+    private cuts?: Excavation) {
     for (const c of corners) {
       const k = id(Math.floor(c.x/STREET_PATCH),Math.floor(c.z/STREET_PATCH));
       if (!this.patches.has(k)) this.patches.set(k,[]);
@@ -53,36 +55,66 @@ export class Pavements {
 
   private build(k: number, draw: boolean) {
     const b = new Builder({ col: draw, wall: false, pat: draw });
-    for (const c of this.corners.get(k) ?? []) layCorner(c, this.terrain, b, draw);
+    for (const c of this.corners.get(k) ?? []) if (!this.cuts?.inside(c.x, c.z)) layCorner(c, this.terrain, b, draw);
     const items = this.patches.get(k) ?? [];
     for (let j = 0; j < items.length; j += 2) {
       const r = items[j], i = items[j + 1], p = this.profiles[r], normals = this.sides(r);
       const lift = this.lifts[p.c], from = p.along[i - 1], to = p.along[i];
+      const [x0, z0] = p.pts[i - 1], [x1, z1] = p.pts[i];
+      // where the street has become an open ramp, its pavements run along the top of the walls: no gutter or
+      // kerb bevel hanging over the ramp
+      const wall = !!p.cut && i > p.cut[0] && i <= p.cut[1];
       for (const side of [-1, 1]) {
         const wa = walkWidth(p, i - 1, side), wb = walkWidth(p, i, side);
         if (!wa && !wb) continue;
-        const point = (n: number, out: number, h: number): V3 => {
-          const o = (edge(p, n, side) + out) * side;
-          const x = p.pts[n][0] + normals[n][0] * o, z = p.pts[n][1] + normals[n][1] * o;
+        // a point `out` metres beyond the kerb, at fraction f of the way from point i - 1 to point i
+        const point = (f: number, out: number, h: number): V3 => {
+          const o = (edge(p, i - 1, side) * (1 - f) + edge(p, i, side) * f + out) * side;
+          const x = x0 * (1 - f) + x1 * f + (normals[i - 1][0] * (1 - f) + normals[i][0] * f) * o;
+          const z = z0 * (1 - f) + z1 * f + (normals[i - 1][1] * (1 - f) + normals[i][1] * f) * o;
           return [x, this.terrain.height(x, z) + h, z];
         };
+        // beside an open ramp, in short pieces that stop at its wall (none where the kerb itself is in it)
+        const reach = Math.max(wa, wb) + apron + Math.max(edge(p, i - 1, side), edge(p, i, side)) + 1;
+        const pieces = this.cuts?.near(Math.min(x0, x1) - reach, Math.min(z0, z1) - reach, Math.max(x0, x1) + reach, Math.max(z0, z1) + reach)
+          ? Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0))) : 1;
+        const room = (f: number, w: number) => {
+          if (pieces === 1) return w;
+          const open = (out: number) => { const [x, , z] = point(f, out, 0); return this.cuts!.inside(x, z); };
+          if (open(wall ? 0.05 : 0)) return -1;
+          if (!open(w)) return w;
+          let lo = 0, hi = w;
+          for (let n = 0; n < 10; n++) { const m = (lo + hi) / 2; if (open(m)) hi = m; else lo = m; }
+          return lo;
+        };
         const ha = lift + kerb(p, i - 1, side), hb = lift + kerb(p, i, side);
-        const a = point(i - 1, 0, ha), c = point(i, 0, hb);
-        const d = point(i - 1, wa, ha), e = point(i, wb, hb);
-        const footA = point(i - 1, wa + apron, -0.025), footB = point(i, wb + apron, -0.025);
-        if (draw) {
-          b.paving(a, d, e, c, stone, 3, from, 0, to, wa, wb);
-          b.paving(d, footA, footB, e, stone, 2, from, wa, to, wa + apron, wb + apron, wb);
-          b.paving(point(i - 1, 0, lift - 0.06), a, c, point(i, 0, lift - 0.06), kerbstone, 4, from, 0, to, 0.19);
-          b.paving(point(i - 1, -0.16, lift + 0.009), point(i - 1, 0, lift + 0.009),
-            point(i, 0, lift + 0.009), point(i, -0.16, lift + 0.009), gutter, 5, from, 0, to, 0.16);
-        } else {
-          // A short bevel lets Badem climb the kerb without catching on a vertical triangle.
-          const lo = point(i - 1, -0.36, lift), hi = point(i, -0.36, lift);
-          if (side > 0) {
-            b.quad(lo, a, c, hi, stone); b.quad(a, d, e, c, stone); b.quad(d, footA, footB, e, stone);
+        for (let q = 0; q < pieces; q++) {
+          const f0 = q / pieces, f1 = (q + 1) / pieces;
+          const r0 = room(f0, wa * (1 - f0) + wb * f0 + apron), r1 = room(f1, wa * (1 - f1) + wb * f1 + apron);
+          if (r0 < 0 || r1 < 0) continue;
+          const w0 = Math.min(wa * (1 - f0) + wb * f0, r0), w1 = Math.min(wa * (1 - f1) + wb * f1, r1);
+          const ap0 = Math.min(apron, r0 - w0), ap1 = Math.min(apron, r1 - w1);
+          const h0 = ha * (1 - f0) + hb * f0, h1 = ha * (1 - f1) + hb * f1;
+          const u0 = q ? from + (to - from) * f0 : from, u1 = q < pieces - 1 ? from + (to - from) * f1 : to;
+          const a = point(f0, 0, h0), c = point(f1, 0, h1);
+          const d = point(f0, w0, h0), e = point(f1, w1, h1);
+          const footA = point(f0, w0 + ap0, -0.025), footB = point(f1, w1 + ap1, -0.025);
+          if (draw) {
+            b.paving(a, d, e, c, stone, 3, u0, 0, u1, w0, w1);
+            b.paving(d, footA, footB, e, stone, 2, u0, w0, u1, w0 + ap0, w1 + ap1, w1);
+            if (!wall) {
+              b.paving(point(f0, 0, lift - 0.06), a, c, point(f1, 0, lift - 0.06), kerbstone, 4, u0, 0, u1, 0.19);
+              b.paving(point(f0, -0.16, lift + 0.009), point(f0, 0, lift + 0.009),
+                point(f1, 0, lift + 0.009), point(f1, -0.16, lift + 0.009), gutter, 5, u0, 0, u1, 0.16);
+            }
           } else {
-            b.quad(lo, hi, c, a, stone); b.quad(a, c, e, d, stone); b.quad(d, e, footB, footA, stone);
+            // A short bevel lets Badem climb the kerb without catching on a vertical triangle.
+            const lo = wall ? a : point(f0, -0.36, lift), hi = wall ? c : point(f1, -0.36, lift);
+            if (side > 0) {
+              b.quad(lo, a, c, hi, stone); b.quad(a, d, e, c, stone); b.quad(d, footA, footB, e, stone);
+            } else {
+              b.quad(lo, hi, c, a, stone); b.quad(a, c, e, d, stone); b.quad(d, e, footB, footA, stone);
+            }
           }
         }
       }

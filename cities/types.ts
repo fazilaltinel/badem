@@ -31,6 +31,13 @@ export interface CityConfig {
   hotspots: Hotspot[];
   /** Directed OSM way chains, including both surface approaches. */
   underpasses?: number[][];
+  /**
+   * Lowered ways (negative layer, no tunnel tag) verified as open cuts that continue a tunnel: no roof,
+   * retaining walls, and the exit ramp climbs along their whole length to the next street.
+   */
+  openCuts?: number[];
+  /** OSM street nodes mapped out of place, moved by [metres north, metres east]: every way through one moves with it */
+  nodeShift?: Record<number, [number, number]>;
   /** Mapped passenger platforms, latitude and longitude. */
   busStops?: [number, number][];
   /** Use the named park's OSM footprint. The mix fills unrecorded trees only. */

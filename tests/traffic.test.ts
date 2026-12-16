@@ -283,10 +283,10 @@ for (const city of ["ankara", "istanbul"]) test(`${city} traffic at low and high
   // (where its own traversals and waits are counted).
   const approach = idx.underpasses![city === "ankara" ? 1 : 5];
   const ramps = new Map<string, { x: number; z: number; link?: number }>([[city === "ankara" ? "akay" : "taksim", { x: approach.p[0]/10, z: approach.p[1]/10 }]]);
-  if (city === "ankara") {
-    const kugulu = idx.underpasses![10].p;
-    ramps.set("kugulu entrance", { x: kugulu[0]/10, z: kugulu[1]/10, link: 10 });
-    ramps.set("kugulu exit", { x: kugulu.at(-2)!/10, z: kugulu.at(-1)!/10, link: 10 });
+  if (city === "ankara") for (const [slot, way] of [[10, "kugulu north"], [11, "kugulu south"]] as const) {
+    const p = idx.underpasses![slot].p;
+    ramps.set(`${way} entrance`, { x: p[0]/10, z: p[1]/10, link: slot });
+    ramps.set(`${way} exit`, { x: p.at(-2)!/10, z: p.at(-1)!/10, link: slot });
   }
   const tunnels = new Lanes(profiles.flatMap(p => p.bore ? [p.bore.road] : []));
   sites.push(...ramps.keys());

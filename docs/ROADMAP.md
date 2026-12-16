@@ -99,7 +99,7 @@ below street level. A pair of numbers identifies two directions or distinct rout
 | Ankara | 4, 5 | Hipodrom Caddesi and Talatpaşa Bulvarı |
 | Ankara | 6, 7 | 2004 Kavşağı |
 | Ankara | 8, 9 | Celal Bayar Bulvarı |
-| Ankara | 10 | Atatürk Bulvarı northbound at Kuğulu Park (southbound via Cinnah Caddesi still closed) |
+| Ankara | 10, 11 | Atatürk Bulvarı at Kuğulu Park: northbound, and southbound through an open cut to Cinnah Caddesi |
 | İstanbul | 0, 1 | Haşim İşcan Alt Geçidi |
 | İstanbul | 2, 3 | Atatürk Bulvarı and Gazi Mustafa Kemalpaşa Caddesi |
 | İstanbul | 4, 5 | Cumhuriyet Caddesi to Tarlabaşı, and Tarlabaşı to Asker Ocağı via Taksim |
@@ -132,17 +132,33 @@ Warm ceiling strips use vertex colours. There are no extra light sources.
   In the 90-second report, 3–5 traversals per run at both mouths, longest wait 0.2 s, no
   overlaps. Badem walked down, through 5.6 m below the street and back on desktop. On the
   Android emulator at Low inside the bore: 50–55 fps, about 1.4 GB.
-  Its passage is a mesh of its own (1,430 triangles): its southbound twin is not connected, and
-  the nearest other passage is 800 m away, so merging would draw hidden triangles. The test now
-  allows meshes up to half the routes rounded up, keeps the 15,000-triangle cap on the paired
-  passages and caps Kuğulu's mesh at 1,500.
-- Next at Kuğulu Park: the southbound Cinnah Caddesi passage, including way 9861325
-  tagged layer -1 without a tunnel tag (see the guide before changing the schema).
-  Audit all remaining portals, connect verified routes, prevent traffic entering
+- **Kuğulu Park, southbound to Cinnah Caddesi** (preview 11). Ways 10652790 → 227090527 →
+  9861325 → 9861326. Way 9861325 (layer -1, no tunnel tag) is listed in `openCuts`: street
+  imagery (April 2026) shows two lanes in an open cut, walls about 5 m high where the roof ends,
+  falling to low parapets as it climbs, then level with the street where it merges with the
+  street-level link (way 217932675) and Cinnah Caddesi widens to four lanes. The compiler keeps
+  the roof's end as a point (`open` in the generated route). The exit ramp climbs over the whole
+  cut, is level for its last 15 m and has no walls there (the merge), and the route ends at the
+  merge so Cinnah Caddesi keeps its four lanes as a street of its own. The link was mapped over
+  the cut's west half; `nodeShift` moves its points 1.3–2.5 m away (its junctions move with
+  them). Ankara fallback records went from 86 to 84; routes 0–10 are unchanged; İstanbul's data
+  is byte for byte the same. 1,184 lane probes over 441 m, a through trip, bus exits and a
+  cleared queue pass (the queue fixture now allows the time to drive a ramp longer than 75 m).
+  Both directions share one mesh (3,410 triangles, capped at 3,600 beside the 15,000 of the
+  other passages, which stand 800 m and more away).
+- Street-level road surfaces, their collision skirts and pavements now stop at an open ramp's
+  wall (in metre-long pieces beside it); pavements along a ramp lose their gutter and kerb bevel.
+  Probing every half metre across the passages, Ankara's ten earlier routes went from up to 279
+  surface hits each to a few probe seams, and both Kuğulu routes have none.
+- Open at Kuğulu Park: in the 90-second report at high density, cars on the southbound cut wait
+  up to 27 s. The cause is 35 m south: a car joining Cinnah Caddesi from way 852520049
+  (a one-way residential street) waits for an exit spot that stays occupied, most likely by a parked car, and blocks
+  the lane behind it. Fix the merge rule before relying on that report.
+- Next: audit all remaining portals, connect verified routes, prevent traffic entering
   unresolved ends and test each entrance and exit.
   Include the remaining Akay forks, service connections and rider journeys.
   Review obstructions at Gençlik Caddesi and İstanbul Caddesi in Ankara. Coastal
-  roads in İstanbul also need below-sea-level handling. The 86 Ankara and 62 İstanbul
+  roads in İstanbul also need below-sea-level handling. The 84 Ankara and 62 İstanbul
   fallback portal records can include duplicates. Keep uncertain links closed.
 
 ### Phase 5 checkpoints

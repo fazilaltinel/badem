@@ -334,12 +334,34 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: Pick<GroundLight, "
       const h0 = prof.lift ? liftAt(prof, i, fa) : lift;
       return [x, (r.b ? ya + (yb - ya) * fa : t.height(x, z) + h0) + dy, z];
     };
+    // Beside an open ramp the surface stops at its wall: each cross-section keeps its part outside the ramps
+    // (none where the centre of the street is in one).
+    const reach = Math.max(la, lb, ra0, rb0) + 1;
+    const nearCut = !r.b && cuts.near(Math.min(ax, bx) - reach, Math.min(az, bz) - reach, Math.max(ax, bx) + reach, Math.max(az, bz) + reach);
+    let trimmed = 0;
+    const across = (fa: number): [number, number] | null => {
+      if (!nearCut) return [0, 1];
+      const open = (fc: number) => { const [x, , z] = P(fa, fc); return cuts.inside(x, z); };
+      const mid = (la / (la + ra0 || 1)) * (1 - fa) + (lb / (lb + rb0 || 1)) * fa;
+      if (open(mid)) return null;
+      const edgeAt = (lo: number, hi: number) => { for (let n = 0; n < 10; n++) { const m = (lo + hi) / 2; if (open(m) === open(lo)) lo = m; else hi = m; } return open(lo) ? hi : lo; };
+      const left = open(0) ? edgeAt(0, mid) : 0, right = open(1) ? edgeAt(mid, 1) : 1;
+      if (left > 0) trimmed |= 1;
+      if (right < 1) trimmed |= 2;
+      return [left, right];
+    };
+    // (in metre-long rows there, so the trimmed edge follows the wall)
+    const nRows = nearCut ? Math.max(nA, Math.ceil(segL)) : nA, rows = nearCut ? nRows : 1;
+    const spans = Array.from({ length: nRows + 1 }, (_, k) => across(k / nRows));
+    const C = (span: [number, number], c: number) => span[0] + (span[1] - span[0]) * c;
     if (!inStreet) {
       // Distance along the centreline keeps the joints continuous around bends.
       const start = prof.along[i - 1];
-      if (b) for (let ia = 0; ia < nA; ia++) for (let ic = 0; ic < nC; ic++) {
-        const f0 = ia / nA, f1 = (ia + 1) / nA, c0 = ic / nC, c1 = (ic + 1) / nC;
-        b.paving(P(f0, c0), P(f0, c1), P(f1, c1), P(f1, c0), col, pave,
+      if (b) for (let ia = 0; ia < nRows; ia++) for (let ic = 0; ic < nC; ic++) {
+        const s0 = spans[ia], s1 = spans[ia + 1];
+        if (!s0 || !s1) continue;
+        const f0 = ia / nRows, f1 = (ia + 1) / nRows, c0 = ic / nC, c1 = (ic + 1) / nC;
+        b.paving(P(f0, C(s0, c0)), P(f0, C(s0, c1)), P(f1, C(s1, c1)), P(f1, C(s1, c0)), col, pave,
           start + f0 * segL, (c0 * 2 - 1) * hw, start + f1 * segL, (c1 * 2 - 1) * hw);
       }
       // Preserve the smooth walking collider under the treads. Only
@@ -358,11 +380,19 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: Pick<GroundLight, "
           b.tri(right,v,hi,KERB_COL);
         }
       }
-      if (coll) for (let ic = 0; ic < nC; ic++) coll.quad(P(0, ic / nC), P(0, (ic + 1) / nC), P(1, (ic + 1) / nC), P(1, ic / nC), col);
+      if (coll) for (let ia = 0; ia < rows; ia++) for (let ic = 0; ic < nC; ic++) {
+        const s0 = spans[ia * nRows / rows], s1 = spans[(ia + 1) * nRows / rows];
+        if (!s0 || !s1) continue;
+        const f0 = ia / rows, f1 = (ia + 1) / rows, c0 = ic / nC, c1 = (ic + 1) / nC;
+        coll.quad(P(f0, C(s0, c0)), P(f0, C(s0, c1)), P(f1, C(s1, c1)), P(f1, C(s1, c0)), col);
+      }
       if (!r.b && coll) for (const s of [-1, 1]) {
         const RAMP = 0.8;
         const ox = (x: number, nx: number, w: number) => x + nx * s * w;
         const wa = (s > 0 ? ra0 : la) + RAMP, wb = (s > 0 ? rb0 : lb) + RAMP;
+        // (no skirt down into a ramp)
+        if (nearCut && (trimmed & (s > 0 ? 2 : 1) || spans.some((sp) => !sp) || [0, 0.25, 0.5, 0.75, 1].some((f) =>
+          cuts.inside(ox(ax, nax, wa) * (1 - f) + ox(bx, nbx, wb) * f, ox(az, naz, wa) * (1 - f) + ox(bz, nbz, wb) * f)))) continue;
         const ga = t.height(ox(ax, nax, wa), ox(az, naz, wa)) - 0.02, gb = t.height(ox(bx, nbx, wb), ox(bz, nbz, wb)) - 0.02;
         const a0 = P(0, s > 0 ? 1 : 0), b0 = P(1, s > 0 ? 1 : 0);
         const a1: THREE.Vector3Tuple = [ox(ax, nax, wa), Math.min(ga, a0[1]), ox(az, naz, wa)];
@@ -498,7 +528,7 @@ export function makeRoads(idx: CityIndex, t: Terrain, light: Pick<GroundLight, "
     if (!b.empty) add(b.build({ wall: false, pat3: true, normals: false }), mat); // (the paving shader reads aPat.xyz only)
     if (!paint.empty) add(paint.build({ wall: false, pat: false, normals: false }), paintMat);
   };
-  const pavements = new Pavements(profiles, t, m, mat, sides, ROAD_LIFT, corners(profiles,lanes));
+  const pavements = new Pavements(profiles, t, m, mat, sides, ROAD_LIFT, corners(profiles,lanes), cuts);
   const cells: StreetCells = {
     pavements,
     update(p, budgetMs) {

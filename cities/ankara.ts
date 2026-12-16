@@ -25,7 +25,20 @@ export const ankara: CityConfig = {
     [651940167, 646584819, 646584820], [1526181146, 646584821, 646584822],
     // Kuğulu Park, northbound Atatürk Bulvarı. Two covered ways meet at node 6380779166.
     [8743185, 233924260, 227090524, 5062700],
+    // Kuğulu Park, southbound to Cinnah Caddesi: the tunnel under the junction, then the open cut below.
+    [10652790, 227090527, 9861325, 9861326],
   ],
+  // Cinnah Caddesi south of Kuğulu Park (layer -1, no tunnel tag): street imagery (April 2026) shows two
+  // lanes in an open cut, walls about 5 m high where the roof ends, falling to low parapets with railings
+  // as it climbs to the merge with the street-level link, where Cinnah Caddesi widens to four lanes.
+  openCuts: [9861325],
+  // The street-level Cinnah link (way 217932675) is mapped 5 to 6 m from the open cut's centre, over the
+  // cut's west half; in street imagery the two lie side by side with the cut's wall between them. Its
+  // points move away from the cut (its start with the junction there, Gelibolu Sokak's end with the
+  // second); the merge stays.
+  nodeShift: {
+    85899210: [0.37, -1.25], 1388624740: [0.71, -2.4], 4544273960: [0.71, -2.4], 6942433140: [0.43, -1.44],
+  },
   // The Altındağ–Çankaya boundary (approximate) runs roughly south of Ulus and Gençlik Parkı
   districts: [{ name: "Altındağ", poly: [[39.9325, 32.8], [39.97, 32.8], [39.97, 32.9], [39.9325, 32.9]] }, { name: "Çankaya" }],
   // The citadel inside its walls (the hull of the mapped walls): old Ankara houses, timber and plaster

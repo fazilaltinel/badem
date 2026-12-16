@@ -148,6 +148,18 @@ export function buildPortals(proj: Projection, els: OsmElement[], box?: Box): [n
   return out;
 }
 
+/** Moves listed nodes by [metres north, metres east] in every way through them, so their junctions hold. */
+export function moveNodes(proj: Projection, els: OsmElement[], shift: Record<number, [number, number]>) {
+  const found = new Set<number>();
+  for (const el of els) el.nodes?.forEach((id, i) => {
+    const d = shift[id], g = el.geometry?.[i];
+    if (!d || !g) return;
+    found.add(id);
+    el.geometry![i] = { lat: g.lat + d[0]/proj.kz, lon: g.lon + d[1]/proj.kx };
+  });
+  for (const id of Object.keys(shift)) if (!found.has(Number(id))) throw new Error(`Review node shift ${id}`);
+}
+
 // A surface way between consecutive tunnels carries two ramps. Divide it
 // once before fitting streets so each ramp owns its half and the two lanes
 // rejoin at a normal network node. Preserve other road indices.
@@ -166,7 +178,7 @@ export function splitApproaches(roads: Road[], chains: number[][]) {
 }
 
 /** Keep the actual shared OSM nodes. Nearby carriageways often go different ways. */
-export function buildUnderpasses(proj: Projection, els: OsmElement[], roads: Road[], chains: number[][]): Underpass[] {
+export function buildUnderpasses(proj: Projection, els: OsmElement[], roads: Road[], chains: number[][], openCuts: number[] = []): Underpass[] {
   const ways = new Map(els.filter(e => e.type === "way").map(e => [e.id, e]));
   const used = new Set<number>(), approaches = new Set<number>();
   return chains.map(ids => {
@@ -181,10 +193,18 @@ export function buildUnderpasses(proj: Projection, els: OsmElement[], roads: Roa
       if (chain[i-1].nodes!.at(-1) !== chain[i].nodes![0])
         throw new Error(`Disconnected underpass before way ${ids[i]}`);
     }
+    // Covered ways first, then any verified open cuts: below ground, without a roof, up to the next street.
     const inner = chain.slice(1, -1);
-    if (!inner.length || inner.some(e => e.tags?.tunnel !== "yes"))
+    let roof = inner.length;
+    while (roof > 0 && openCuts.includes(inner[roof-1].id)) roof--;
+    const covered = inner.slice(0, roof), open = inner.slice(roof);
+    if (!covered.length || covered.some(e => e.tags?.tunnel !== "yes") ||
+        open.some(e => e.tags?.tunnel === "yes" || !((parseInt(e.tags?.layer ?? "0") || 0) < 0)))
       throw new Error(`Review cover on underpass ${ids.join()}`);
-    const pts = inner.flatMap((e, i) => toLine(proj, e).slice(i ? 1 : 0));
+    // (simplified apart, so the roof's end stays a point of the centreline)
+    const line = (ways: OsmElement[]) => ways.flatMap((e, i) => toLine(proj, e).slice(i ? 1 : 0));
+    const roofed = simplify(line(covered), 0.2), cut = open.length ? simplify(line(open), 0.2) : [];
+    const pts = [...roofed, ...cut.slice(1)];
     const approach = (id: number, at: number, point: [number, number]) => {
       const n = roads.findIndex(r => r.osmId === id && r.oneway && !r.bridge &&
         r.pts.at(at)!.every((x, i) => Math.abs(x-point[i]) < 0.01));
@@ -195,6 +215,7 @@ export function buildUnderpasses(proj: Projection, els: OsmElement[], roads: Roa
     const from = approach(ids[0], -1, pts[0]), to = approach(ids.at(-1)!, 0, pts.at(-1)!);
     const lanes = Math.min(roads[from].lanes || 2, roads[to].lanes || 2,
       ...inner.map(e => Number(e.tags?.lanes) || 2));
-    return { from, to, lanes, p: simplify(pts, 0.2).flatMap(p => p.map(x => Math.round(x*10))) };
+    const p = pts.flatMap(p => p.map(x => Math.round(x*10)));
+    return cut.length ? { from, to, lanes, p, open: cut.length-1 } : { from, to, lanes, p };
   });
 }

@@ -9,7 +9,7 @@ const dm = (v: number) => Math.round(v * 10);
 import { paintGround } from "./ground";
 import { buildBuildings, KIND, packTile, resolveParts, ROOF, STYLE, type Building } from "./buildings";
 import { toLine, toPolys } from "./osm";
-import { buildUnderpasses, buildCrossings, buildPortals, buildRoads, buildTrees, splitApproaches, ROAD_CLASS } from "./roads";
+import { buildUnderpasses, buildCrossings, buildPortals, buildRoads, buildTrees, moveNodes, splitApproaches, ROAD_CLASS } from "./roads";
 import { buildTerrain, sample } from "./terrain";
 import { buildOuter } from "./outer";
 import { covers, fitPlan, modelPlan } from "./landmarks";
@@ -28,6 +28,7 @@ const t0 = Date.now();
 
 const osm = await fetchOsm(city, process.argv.includes("--refresh"));
 const proj = makeProjection(city);
+moveNodes(proj, osm.streets, city.nodeShift ?? {});
 const [s, w, n, e] = city.bbox;
 const [x0, z1] = project(proj, s, w), [x1, z0] = project(proj, n, e);
 const box = { x0: Math.floor(x0), z0: Math.floor(z0), x1: Math.ceil(x1), z1: Math.ceil(z1) };
@@ -1178,7 +1179,7 @@ const index = {
   parks,
   busStops: city.busStops?.map(([lat, lon]) => project(proj, lat, lon).map(dm)),
   plate: city.plate,
-  underpasses: buildUnderpasses(proj, osm.streets, roads, city.underpasses ?? []),
+  underpasses: buildUnderpasses(proj, osm.streets, roads, city.underpasses ?? [], city.openCuts),
   portals: buildPortals(proj, osm.streets, inner).map(([x, z, dx, dz, w]) => [dm(x), dm(z), Math.round(dx * 100), Math.round(dz * 100), dm(w)]),
   trees: trees.flatMap(([x, z, k]) => [dm(x), dm(z), k]),
   shrubs: plantingPlan.shrubs,

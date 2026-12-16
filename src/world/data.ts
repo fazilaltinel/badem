@@ -12,7 +12,8 @@ export interface HotspotData {
 }
 
 // Surface road indices and the intervening one-way centreline in decimetres.
-export interface Underpass { from: number; to: number; lanes: number; p: number[] }
+/** `open`: how many of the last centreline points lie in an open cut beyond the roof's end */
+export interface Underpass { from: number; to: number; lanes: number; p: number[]; open?: number }
 
 export interface CityIndex {
   city: string;
