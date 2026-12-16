@@ -279,13 +279,24 @@ for (const city of ["ankara", "istanbul"]) test(`${city} traffic at low and high
   await walks.prepare(recs, profiles, () => Infinity);
   const material = new MeshLambertMaterial();
   const sites = city === "ankara" ? ["kugulu", "kizilay"] : ["galata", "istiklal"];
-  const ramp = city === "ankara" ? "akay" : "taksim";
+  // Ramp views: the first approach of a reference route, and both mouths of each newly connected route
+  // (where its own traversals and waits are counted).
   const approach = idx.underpasses![city === "ankara" ? 1 : 5];
+  const ramps = new Map<string, { x: number; z: number; link?: number }>([[city === "ankara" ? "akay" : "taksim", { x: approach.p[0]/10, z: approach.p[1]/10 }]]);
+  if (city === "ankara") {
+    const kugulu = idx.underpasses![10].p;
+    ramps.set("kugulu entrance", { x: kugulu[0]/10, z: kugulu[1]/10, link: 10 });
+    ramps.set("kugulu exit", { x: kugulu.at(-2)!/10, z: kugulu.at(-1)!/10, link: 10 });
+  }
   const tunnels = new Lanes(profiles.flatMap(p => p.bore ? [p.bore.road] : []));
-  sites.push(ramp);
+  sites.push(...ramps.keys());
   for (const site of sites) for (const k of [0.5, 1]) {
     const camera = new PerspectiveCamera(60, 1.55, 0.1, 3000);
-    const [x, z] = site === ramp ? [approach.p[0]/10, approach.p[1]/10] : idx.hotspots.find(h => h.id === site)!.pos;
+    const ramp = ramps.get(site);
+    const [x, z] = ramp ? [ramp.x, ramp.z] : idx.hotspots.find(h => h.id === site)!.pos;
+    const link = ramp?.link === undefined ? undefined : profiles[idx.underpasses![ramp.link].from].bore;
+    const before = new Set<number>(), through = new Set<number>();
+    let linkWait = 0;
     const p = camera.position.set(x, height(x, z) + 1, z);
     camera.updateMatrixWorld();
     const tier = { name: k === 1 ? "high" : "low" } as Tier;
@@ -349,6 +360,7 @@ for (const city of ["ankara", "istanbul"]) test(`${city} traffic at low and high
           waits.set(c.mv.id, wait);
           longest = Math.max(longest,wait);
           tunnelSamples++;
+          if (link && road === link.road) linkWait = Math.max(linkWait, wait);
         } else {
           waits.delete(c.mv.id);
           if (!lanes.contains(a.center.x, a.center.z, false) && !lanes.contains(a.center.x, a.center.z, true)) outside++;
@@ -357,12 +369,19 @@ for (const city of ["ankara", "istanbul"]) test(`${city} traffic at low and high
         obstacles.push(a);
         samples++;
         if (i > frames - 30 && c.speed > 1) moving++;
+        // a traversal: the same car seen before the entrance and later past the exit of this link
+        if (link && road === link.road) {
+          if (c.s < c.route.path.along[link.entrance]) before.add(c.mv.id);
+          else if (before.has(c.mv.id) && c.s > c.route.path.along[link.exit]) through.add(c.mv.id);
+        }
       }
     }
     t.diagnostic(`${site} × ${k}, ${encountered.size} distinct rides within 120 m, ${[...encountered].filter(i=>i<riders.baseCount).length} from the base fleet`);
     t.diagnostic(`${site} × ${k}, ${samples} cars, ${rideSamples} rider samples, ${collisions} overlaps, ${outside} off-road centres`);
-    if (site === ramp) {
+    if (ramp) {
       t.diagnostic(`${site} × ${k}, ${tunnelSamples} ramp and tunnel samples, longest stop ${longest/10} s`);
+      if (link) t.diagnostic(`${site} × ${k}, ${through.size} traversals of the link, longest wait on it ${linkWait/10} s`);
+      if (link && process.env.TRAFFIC_REPORT && k === 1) assert.ok(through.size > 0, "traffic passes through the new link");
       if (process.env.TRAFFIC_REPORT) assert.ok(tunnelSamples > 0, "sample moving traffic on the underpass");
       assert.ok(longest < 150, "no sustained standstill on the ramp");
     }

@@ -99,6 +99,7 @@ below street level. A pair of numbers identifies two directions or distinct rout
 | Ankara | 4, 5 | Hipodrom Caddesi and Talatpaşa Bulvarı |
 | Ankara | 6, 7 | 2004 Kavşağı |
 | Ankara | 8, 9 | Celal Bayar Bulvarı |
+| Ankara | 10 | Atatürk Bulvarı northbound at Kuğulu Park (southbound via Cinnah Caddesi still closed) |
 | İstanbul | 0, 1 | Haşim İşcan Alt Geçidi |
 | İstanbul | 2, 3 | Atatürk Bulvarı and Gazi Mustafa Kemalpaşa Caddesi |
 | İstanbul | 4, 5 | Cumhuriyet Caddesi to Tarlabaşı, and Tarlabaşı to Asker Ocağı via Taksim |
@@ -117,18 +118,31 @@ Warm ceiling strips use vertex colours. There are no extra light sources.
   for 90 seconds of simulated traffic per site and density. Both densities at
   Akay and Taksim showed no overlaps or off-road centres. Across 12,774 ramp
   and tunnel samples there, the longest continuous stop was 0.2 s.
-- The 10 Ankara routes use five passage meshes (13,914 triangles). The six İstanbul
+- The 10 paired Ankara routes use five passage meshes (13,914 triangles). The six İstanbul
   routes use three (8,352 triangles). Terrain cuts add 2,231 and 928 net triangles
   respectively. The two indexes grew by 659 bytes combined since the pilot.
   The desktop browser showed about 60 fps on Low at 390 × 844 inside Taksim
   (134 calls, 0.82 million triangles). Confirm on a physical phone.
-- After 6D, return to 6A and start with both dead ends at Kuğulu Park. Trace
-  Atatürk Bulvarı and Cinnah Caddesi, including way 9861325 tagged layer -1
-  without a tunnel tag. Audit all remaining portals, connect verified routes,
-  prevent traffic entering unresolved ends and test each entrance and exit.
+- **Kuğulu Park, northbound Atatürk Bulvarı** (preview 10). Ways 8743185 → 233924260 →
+  227090524 → 5062700 share nodes 29427582, 6380779166 and 94023828 in travel order. All are
+  `oneway=yes`, the two inner ways `tunnel=yes` and `layer=-1`, two lanes; live OSM matched the
+  cache on 16 December 2026. Street imagery is not yet checked. Entrance `7506,15804`, exit
+  `7139,14205`. Ankara fallback records went from 88 to 86; routes 0–9 are unchanged. 863 lane
+  probes over 321 m, a car's through trip, a bus exit from both lanes and a cleared queue pass.
+  In the 90-second report, 3–5 traversals per run at both mouths, longest wait 0.2 s, no
+  overlaps. Badem walked down, through 5.6 m below the street and back on desktop. On the
+  Android emulator at Low inside the bore: 50–55 fps, about 1.4 GB.
+  Its passage is a mesh of its own (1,430 triangles): its southbound twin is not connected, and
+  the nearest other passage is 800 m away, so merging would draw hidden triangles. The test now
+  allows meshes up to half the routes rounded up, keeps the 15,000-triangle cap on the paired
+  passages and caps Kuğulu's mesh at 1,500.
+- Next at Kuğulu Park: the southbound Cinnah Caddesi passage, including way 9861325
+  tagged layer -1 without a tunnel tag (see the guide before changing the schema).
+  Audit all remaining portals, connect verified routes, prevent traffic entering
+  unresolved ends and test each entrance and exit.
   Include the remaining Akay forks, service connections and rider journeys.
   Review obstructions at Gençlik Caddesi and İstanbul Caddesi in Ankara. Coastal
-  roads in İstanbul also need below-sea-level handling. The 88 Ankara and 62 İstanbul
+  roads in İstanbul also need below-sea-level handling. The 86 Ankara and 62 İstanbul
   fallback portal records can include duplicates. Keep uncertain links closed.
 
 ### Phase 5 checkpoints

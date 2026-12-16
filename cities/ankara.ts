@@ -23,6 +23,8 @@ export const ankara: CityConfig = {
     [482612977, 124897341, 124897309], [482729152, 124897371, 16210183],
     // Celal Bayar Bulvarı
     [651940167, 646584819, 646584820], [1526181146, 646584821, 646584822],
+    // Kuğulu Park, northbound Atatürk Bulvarı. Two covered ways meet at node 6380779166.
+    [8743185, 233924260, 227090524, 5062700],
   ],
   // The Altındağ–Çankaya boundary (approximate) runs roughly south of Ulus and Gençlik Parkı
   districts: [{ name: "Altındağ", poly: [[39.9325, 32.8], [39.97, 32.8], [39.97, 32.9], [39.9325, 32.9]] }, { name: "Çankaya" }],
