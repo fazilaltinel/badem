@@ -2,7 +2,6 @@
 
 Badem is a browser game: low-poly İstanbul and Ankara, built from real map data, explored as Badem the cat.
 This file is for anyone changing the code with an AI agent. Read it, and `docs/DESIGN.md`, before you start.
-For the current visual and gameplay goals, read [the roadmap](docs/ROADMAP.md) when resuming work.
 Ask before starting changes, use a new `codex/` branch from the latest approved work and commit there.
 Keep `main` untouched. Never merge or push to it as part of this work.
 
