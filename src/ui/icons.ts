@@ -29,7 +29,6 @@ import ic_keyboard from "@tabler/icons/outline/keyboard.svg?raw";
 import ic_gauge from "@tabler/icons/outline/gauge.svg?raw";
 import ic_arrow_back_up from "@tabler/icons/outline/arrow-back-up.svg?raw";
 import ic_arrow_big_up from "@tabler/icons/outline/arrow-big-up.svg?raw";
-import ic_zzz from "@tabler/icons/outline/zzz.svg?raw";
 import ic_grid_3x3 from "@tabler/icons/outline/grid-3x3.svg?raw";
 import ic_help from "@tabler/icons/outline/help.svg?raw";
 import ic_check from "@tabler/icons/outline/check.svg?raw";
@@ -57,9 +56,10 @@ import ic_scooter from "@tabler/icons/outline/scooter.svg?raw";
 import ic_motorbike from "@tabler/icons/outline/motorbike.svg?raw";
 import ic_wheel from "@tabler/icons/outline/steering-wheel.svg?raw";
 import ic_walk from "@tabler/icons/outline/walk.svg?raw";
-// Badem sitting and meowing: drawn for the game in the same outline style (Tabler has no such cat)
+// Badem sitting, meowing and napping: drawn for the game in the same outline style (Tabler has no such cat)
 import ic_cat_sit from "./icons/cat-sit.svg?raw";
 import ic_cat_meow from "./icons/cat-meow.svg?raw";
+import ic_cat_nap from "./icons/cat-nap.svg?raw";
 import ic_hand_move from "@tabler/icons/outline/hand-move.svg?raw";
 import ic_mouse from "@tabler/icons/outline/mouse.svg?raw";
 
@@ -95,7 +95,6 @@ const ICONS = {
   "gauge": ic_gauge,
   "arrow-back-up": ic_arrow_back_up,
   "arrow-big-up": ic_arrow_big_up,
-  "zzz": ic_zzz,
   "grid-3x3": ic_grid_3x3,
   "help": ic_help,
   "check": ic_check,
@@ -125,6 +124,7 @@ const ICONS = {
   "walk": ic_walk,
   "cat-sit": ic_cat_sit,
   "cat-meow": ic_cat_meow,
+  "cat-nap": ic_cat_nap,
 } as const;
 
 export type IconName = keyof typeof ICONS;

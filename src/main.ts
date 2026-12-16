@@ -396,7 +396,6 @@ async function main() {
   const landmarks = placeLandmarks(idx, terrain, facade, (geo) => g.addStatic(geo));
   landmarksInside = landmarks.inside;
   scene.add(landmarks.group);
-  g.input.onPhoto = () => photo.toggle();
   g.onExit = () => {
     const p = g.position;
     const target = new THREE.Vector3(p.x, p.y + 5, p.z);

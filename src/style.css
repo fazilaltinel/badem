@@ -124,10 +124,11 @@ label.row { cursor: pointer; }
 #touch .stick { position: absolute; left: calc(22px + var(--safe-l)); bottom: calc(26px + var(--safe-b)); width: 128px; height: 128px; border-radius: 50%; pointer-events: auto; touch-action: none;
   background: rgba(244, 238, 226, 0.32); box-shadow: inset 0 0 0 2px rgba(244, 238, 226, 0.7); backdrop-filter: blur(4px); }
 #touch .stick i { position: absolute; left: 38px; top: 38px; width: 52px; height: 52px; border-radius: 50%; background: var(--paper); box-shadow: var(--shadow); }
-#touch .btns { position: absolute; right: calc(18px + var(--safe-r)); bottom: calc(24px + var(--safe-b)); display: grid; grid-template-columns: repeat(2, 56px); grid-template-rows: 56px 56px 64px; gap: 10px; pointer-events: auto; }
+/* sit, nap and meow in a row above Jump (photo mode is the camera with the tools, top right) */
+#touch .btns { position: absolute; right: calc(18px + var(--safe-r)); bottom: calc(24px + var(--safe-b)); display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: 52px 64px; gap: 10px; pointer-events: auto; }
 #touch .btns button { border: 0; border-radius: 50%; background: var(--paper-glass); backdrop-filter: blur(8px); box-shadow: var(--shadow); color: var(--ink); display: grid; place-items: center; touch-action: none; }
 #touch .btns button .i { width: 24px; height: 24px; }
-#touch .btns button.big { grid-column: span 2; border-radius: var(--r-pill); background: var(--tile-red); color: var(--on-red); font-weight: 600; display: flex; gap: 8px; justify-content: center; align-items: center; }
+#touch .btns button.big { grid-column: span 3; border-radius: var(--r-pill); background: var(--tile-red); color: var(--on-red); font-weight: 600; display: flex; gap: 8px; justify-content: center; align-items: center; }
 #touch .btns button:active { transform: scale(.95); }
 #touch .top { position: absolute; top: calc(var(--edge) + var(--safe-t)); left: calc(var(--edge) + var(--safe-l)); pointer-events: auto; }
 @media (pointer: fine) { #touch { display: none; } }

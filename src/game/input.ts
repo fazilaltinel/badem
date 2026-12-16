@@ -34,8 +34,8 @@ export class Input {
     this.ui.innerHTML = `<div class="top"><button class="ib" data-a="exit" type="button">${icon("arrow-left")}</button></div>
       <div class="pill hint quiet tip" hidden>${icon("walk")}<span></span></div>
       <div class="stick"><i></i></div><div class="btns">
-      <button data-a="sit" type="button">${icon("cat-sit")}</button><button data-a="lie" type="button">${icon("zzz")}</button>
-      <button data-a="meow" type="button">${icon("cat-meow")}</button><button data-a="photo" type="button">${icon("camera")}</button>
+      <button data-a="sit" type="button">${icon("cat-sit")}</button><button data-a="lie" type="button">${icon("cat-nap")}</button>
+      <button data-a="meow" type="button">${icon("cat-meow")}</button>
       <button data-a="jump" class="big" type="button">${icon("arrow-big-up")}<span></span></button></div>`;
     const knob = this.ui.querySelector(".stick i") as HTMLElement;
     const pad = this.ui.querySelector(".stick") as HTMLElement;
@@ -60,7 +60,6 @@ export class Input {
       b.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
         if (a === "jump") this.userJump = true;
-        else if (a === "photo") this.onPhoto();
         else this.actions.add(a as Action);
       });
       b.addEventListener("pointerup", () => { if (a === "jump") this.userJump = false; });
@@ -86,10 +85,9 @@ export class Input {
     this.ctxEl.innerHTML = list.map((c) => `<button type="button" data-a="${c.action}"><kbd>${c.key}</kbd>${c.label}</button>`).join("");
   }
 
-  onPhoto: () => void = () => {};
 
   label() {
-    const names: Record<string, string> = { jump: t("jump"), sit: t("sit"), lie: t("lie"), meow: t("meowBtn"), exit: t("exit"), photo: t("photo") };
+    const names: Record<string, string> = { jump: t("jump"), sit: t("sit"), lie: t("lie"), meow: t("meowBtn"), exit: t("exit") };
     for (const b of this.ui.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-label", names[b.dataset.a!]);
     (this.ui.querySelector(".big span") as HTMLElement).textContent = t("jump");
     (this.ui.querySelector(".tip span") as HTMLElement).textContent = t("walkTip");
