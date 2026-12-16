@@ -34,8 +34,8 @@ export class Input {
     this.ui.innerHTML = `<div class="top"><button class="ib" data-a="exit" type="button">${icon("arrow-left")}</button></div>
       <div class="pill hint quiet tip" hidden>${icon("walk")}<span></span></div>
       <div class="stick"><i></i></div><div class="btns">
-      <button data-a="sit" type="button">${icon("armchair")}</button><button data-a="lie" type="button">${icon("zzz")}</button>
-      <button data-a="meow" type="button">${icon("message-circle")}</button><button data-a="photo" type="button">${icon("camera")}</button>
+      <button data-a="sit" type="button">${icon("cat-sit")}</button><button data-a="lie" type="button">${icon("zzz")}</button>
+      <button data-a="meow" type="button">${icon("cat-meow")}</button><button data-a="photo" type="button">${icon("camera")}</button>
       <button data-a="jump" class="big" type="button">${icon("arrow-big-up")}<span></span></button></div>`;
     const knob = this.ui.querySelector(".stick i") as HTMLElement;
     const pad = this.ui.querySelector(".stick") as HTMLElement;

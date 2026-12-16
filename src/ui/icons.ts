@@ -24,7 +24,6 @@ import ic_zoom_out from "@tabler/icons/outline/zoom-out.svg?raw";
 import ic_sparkles from "@tabler/icons/outline/sparkles.svg?raw";
 import ic_armchair from "@tabler/icons/outline/armchair.svg?raw";
 import ic_moon from "@tabler/icons/outline/moon.svg?raw";
-import ic_message_circle from "@tabler/icons/outline/message-circle.svg?raw";
 import ic_bread from "@tabler/icons/outline/bread.svg?raw";
 import ic_keyboard from "@tabler/icons/outline/keyboard.svg?raw";
 import ic_gauge from "@tabler/icons/outline/gauge.svg?raw";
@@ -58,6 +57,9 @@ import ic_scooter from "@tabler/icons/outline/scooter.svg?raw";
 import ic_motorbike from "@tabler/icons/outline/motorbike.svg?raw";
 import ic_wheel from "@tabler/icons/outline/steering-wheel.svg?raw";
 import ic_walk from "@tabler/icons/outline/walk.svg?raw";
+// Badem sitting and meowing: drawn for the game in the same outline style (Tabler has no such cat)
+import ic_cat_sit from "./icons/cat-sit.svg?raw";
+import ic_cat_meow from "./icons/cat-meow.svg?raw";
 import ic_hand_move from "@tabler/icons/outline/hand-move.svg?raw";
 import ic_mouse from "@tabler/icons/outline/mouse.svg?raw";
 
@@ -88,7 +90,6 @@ const ICONS = {
   "sparkles": ic_sparkles,
   "armchair": ic_armchair,
   "moon": ic_moon,
-  "message-circle": ic_message_circle,
   "bread": ic_bread,
   "keyboard": ic_keyboard,
   "gauge": ic_gauge,
@@ -122,6 +123,8 @@ const ICONS = {
   "motorbike": ic_motorbike,
   "steering-wheel": ic_wheel,
   "walk": ic_walk,
+  "cat-sit": ic_cat_sit,
+  "cat-meow": ic_cat_meow,
 } as const;
 
 export type IconName = keyof typeof ICONS;

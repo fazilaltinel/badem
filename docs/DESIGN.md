@@ -13,7 +13,9 @@ ink, and the red and blues of İznik tiles. The city is the star; the interface 
 3. **Paper, not glass.** Surfaces are warm cream (never pure white) with ink-navy text. A light frosted
    blur only where a surface floats over the moving city.
 4. **Real icons.** One outline set (Tabler, 2 px stroke), one size per context (20 px in buttons,
-   16 px inline). No emoji in the interface chrome.
+   16 px inline). No emoji in the interface chrome. Where Tabler has no icon for something only Badem
+   does, draw one in its exact style (24 px grid, 2 px round stroke) in `src/ui/icons/`: so far,
+   sitting and meowing.
 5. **Type with a voice.** Fraunces only for the wordmark, place names and titles; the system font for
    everything else. Two weights (regular 400, semibold 600), sentence case, no all-caps labels except
    tiny eyebrows.

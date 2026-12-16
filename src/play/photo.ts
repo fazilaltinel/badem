@@ -105,8 +105,8 @@ export class Photo {
           <button class="vb" data-k="g" type="button">${icon("grid-3x3")}</button>
           <button class="vb" data-k="-" type="button">${icon("zoom-out")}</button><button class="vb" data-k="=" type="button">${icon("zoom-in")}</button></div>
         <button class="shoot" type="button"><i></i></button>
-        <div class="right"><span class="poses"><button class="vb" data-k="q" type="button">${icon("armchair")}</button><button class="vb" data-k="e" type="button">${icon("zzz")}</button>
-          <button class="vb" data-k="m" type="button">${icon("message-circle")}</button><button class="vb" data-k="t" type="button">${icon("bread")}</button></span>
+        <div class="right"><span class="poses"><button class="vb" data-k="q" type="button">${icon("cat-sit")}</button><button class="vb" data-k="e" type="button">${icon("zzz")}</button>
+          <button class="vb" data-k="m" type="button">${icon("cat-meow")}</button><button class="vb" data-k="t" type="button">${icon("bread")}</button></span>
           <button class="vb" data-k="p" type="button">${icon("x")}</button></div>
         <div class="hint"></div>
       </div>`;
