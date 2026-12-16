@@ -1,5 +1,7 @@
 # Badem
 
+![Badem in İstanbul and Ankara](docs/badem.jpg)
+
 Badem is a cat who loves wandering, playing and being loved. Explore İstanbul and Ankara with her, in
 low-poly cities built from real map data, right in the browser.
 
